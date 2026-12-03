@@ -52,6 +52,10 @@ for area in df_da["area"].unique():
         print(f"For {area}: len DA {len(da_a)}, len IM {len(im_a)}")
         continue
 
+    end_ts = dates[-1]
+    da_a = da_a[da_a["delivery_ts"] <= end_ts]
+    im_a = im_a[im_a["delivery_ts"] <= end_ts]
+
     df = pd.DataFrame(dates, columns=["delivery_ts"])
 
     m = C.build_matrix(da_a, im_a, df_fx, on=ON)
