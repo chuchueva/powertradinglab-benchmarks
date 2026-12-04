@@ -51,7 +51,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_BE_v1"
+        }
+      }
     },
     "RO": {
       "eic": "10YRO-TEL------P",
@@ -60,7 +66,13 @@
         "DA": "EUR",
         "IM": "RON"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_RO_v1"
+        }
+      }
     },
     "EE": {
       "eic": "10Y1001A1001A39I",
@@ -84,7 +96,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_SI_v1"
+        }
+      }
     },
     "SE1": {
       "eic": "10Y1001A1001A44P",
@@ -93,7 +111,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_SE1_v1"
+        }
+      }
     },
     "NO5": {
       "eic": "10Y1001A1001A48H",
@@ -121,7 +145,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_DE_LU_v1"
+        }
+      }
     },
     "HR": {
       "eic": "10YHR-HEP------M",
@@ -130,7 +160,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_HR_v1"
+        }
+      }
     },
     "CZ": {
       "eic": "10YCZ-CEPS-----N",
@@ -148,7 +184,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_CH_v1"
+        }
+      }
     },
     "AT": {
       "eic": "10YAT-APG------L",
@@ -157,7 +199,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_AT_v1"
+        }
+      }
     },
     "HU": {
       "eic": "10YHU-MAVIR----U",
@@ -175,7 +223,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_FI_v1"
+        }
+      }
     },
     "RS": {
       "eic": "10YCS-SERBIATSOV",
@@ -220,7 +274,13 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live"
+      "mode": "live",
+      "models": {
+        "logistic_regression": {
+          "mode": "shadow",
+          "name": "logreg_LV_v1"
+        }
+      }
     }
   },
   "stat_action": {
