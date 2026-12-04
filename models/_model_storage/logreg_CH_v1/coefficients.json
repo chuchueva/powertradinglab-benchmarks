@@ -1,0 +1,12 @@
+{
+  "intercept": 0.13767380535455012,
+  "coefficients": {
+    "trail_bias": 0.3033371963532447,
+    "price_da_d1_negative": 0.7219438368745538,
+    "price_da_d2_d1_diff": 0.001756321965161734,
+    "price_da_d3_d2_diff": 0.002754379086849648,
+    "quarter_of_hour": -0.07268029027610702,
+    "weekday_local": -0.06544430217638852,
+    "is_weekend": 0.22206303538643302
+  }
+}

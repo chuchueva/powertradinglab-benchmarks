@@ -1,0 +1,31 @@
+{
+  "name": "logreg_CH_v1",
+  "features": [
+    "trail_bias",
+    "price_da_d1_negative",
+    "price_da_d2_d1_diff",
+    "price_da_d3_d2_diff",
+    "quarter_of_hour",
+    "weekday_local",
+    "is_weekend"
+  ],
+  "areas": [
+    "CH"
+  ],
+  "step": "15min",
+  "da_buy_limit": 500,
+  "da_sell_limit": -500,
+  "train_price_max": 500,
+  "train_price_min": -500,
+  "n_lags": 3,
+  "start": "2026-01-01 00:00:00+00:00",
+  "end": "2026-11-19 23:45:00+00:00",
+  "weights": "stake = |always_buy - always_sell|",
+  "sensitivity": 0.03,
+  "sensitivity_rule": "drop approx 30% least confident on training",
+  "versions": {
+    "sklearn": "1.9.1",
+    "numpy": "2.5.1",
+    "pandas": "3.0.5"
+  }
+}
