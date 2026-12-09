@@ -13,6 +13,7 @@ import pandas as pd
 import src.benchmarks_core as C
 import src.workflow_compute as wc
 from models.features import build_matrix, outcome
+from models.actions import filled_action
 from models.logreg import decide
 from models.model_utils import load_model
 
@@ -28,7 +29,7 @@ sensitivity = float(meta["sensitivity"])
 step = meta["step"]
 n_lags = int(meta["n_lags"])
 
-# --- 1. Replay: the same instants, the same functions ------------------------
+# Replay: the same instants, the same functions
 knownby_list = sorted(shadow["knownby_ts"].unique())
 matrix = build_matrix(area, knownby_list, n_lags, True, step)
 plain = decide(matrix, model, features, None)
@@ -56,11 +57,15 @@ bad = x[~x["match"]]
 print(f"{area} {model_name}: {len(knownby_list)} decisions, {len(x)} slots, "
       f"{len(bad)} differ")
 
-# --- 2. What it earned, on settled slots --------------------------------------
+# What it earned, on settled slots
 out = outcome(area, step)
 y = shadow.merge(out, how="inner", on=["area", "delivery_ts"])
-y["pnl_lr"] = C.action_pnl(y["action"], y["always_buy"], y["always_sell"])
-y["pnl_lr_sens"] = C.action_pnl(y["action_sens"], y["always_buy"], y["always_sell"])
+buy_limit = meta.get("da_buy_limit")
+sell_limit = meta.get("da_sell_limit")
+y["filled"] = filled_action(y["action"], y["price_da"], buy_limit, sell_limit)
+y["filled_sens"] = filled_action(y["action_sens"], y["price_da"], buy_limit, sell_limit)
+y["pnl_lr"] = C.action_pnl(y["filled"], y["always_buy"], y["always_sell"])
+y["pnl_lr_sens"] = C.action_pnl(y["filled_sens"], y["always_buy"], y["always_sell"])
 
 scores = pd.read_parquet(wc.SCORES)
 tb = scores[scores["area"] == area].sort_values("knownby_ts")
