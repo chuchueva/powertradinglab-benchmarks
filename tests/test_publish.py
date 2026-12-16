@@ -319,6 +319,116 @@ def test_a_row_written_before_the_publisher_moved_still_renders():
     assert "<publisher name=" in xml, xml
 
 
+# --------------------------------------------------------------------------- #
+# Schema 7: one <points> block per strategy
+# --------------------------------------------------------------------------- #
+def _v7_forecast(action, skip_reason=None):
+    n = len(action)
+    ptus = pd.date_range("2026-12-15 23:00", periods=n, freq="15min", tz="UTC")
+    return pd.DataFrame({
+        "delivery_ts": ptus, "knownby_ts": K1, "area": "BE",
+        "action": pd.array(action, dtype="Int8"), "data_through": K1,
+        "schema_version": 7, "methodology_version": 4,
+        "skip_reason": skip_reason if skip_reason is not None else [None] * n,
+    })
+
+
+def _v7_model(action, action_sens, name="logreg_BE_v1"):
+    n = len(action)
+    ptus = pd.date_range("2026-12-15 23:00", periods=n, freq="15min", tz="UTC")
+    return pd.DataFrame({
+        "delivery_ts": ptus, "knownby_ts": K1, "area": "BE",
+        "action": pd.array(action, dtype="Int8"),
+        "action_sens": pd.array(action_sens, dtype="Int8"),
+        "model_kind": "logistic_regression", "model_name": name,
+        "model_mode": "shadow",
+    })
+
+
+def test_schema_7_zone_with_one_strategy():
+    """
+    A zone without models: one block, named. `with_signal` has moved from
+    <quality> to the block, so the file has the same shape as a Portfolio zone,
+    only with fewer blocks.
+    """
+    g = _v7_forecast([1, -1, None, -1])
+    xml = P._render(P._forecast_doc("BE", DAY, K1, 1, g)).decode()
+    assert '<quality ptu="4" data_through=' in xml, xml
+    assert '<points strategy="trailing_bias" count="4" with_signal="3">' in xml, xml
+    assert xml.count("<points") == 1, xml
+    assert xml.count("action=") == 3, xml
+    assert "0 = the strategy decided not to trade" in xml, xml
+
+
+def test_schema_7_portfolio_zone_has_three_blocks_in_order():
+    """
+    trailing_bias first, then the model's two strategies: always trades from
+    `action`, the selective one from `action_sens`, where 0 is a decision to
+    stay out — written, unlike an absent decision.
+    """
+    g = _v7_forecast([1, -1, 1, -1])
+    m = _v7_model([1, 1, -1, -1], [1, 0, 0, -1])
+    xml = P._render(P._forecast_doc("BE", DAY, K1, 1, g, m)).decode()
+    tb = xml.index('strategy="trailing_bias"')
+    always = xml.index('strategy="logistic_regress_always_trades" model="logreg_BE_v1" count="4" with_signal="4"')
+    sens = xml.index('strategy="logistic_regress_sens" model="logreg_BE_v1" count="4" with_signal="4"')
+    assert tb < always < sens, xml
+    assert xml.count('action="0"') == 2, xml
+    assert xml.count("<points") == 3, xml
+
+
+def test_schema_7_partial_day_counts_each_block_on_its_own():
+    """The strategies decide on the same input but need not decide the same
+    number of quarter-hours: each block says how many it did."""
+    g = _v7_forecast([1, 1, None, None],
+                     [None, None] + ["hour_incomplete:2026-12-14:IM"] * 2)
+    m = _v7_model([1, None, None, None], [0, None, None, None])
+    xml = P._render(P._forecast_doc("BE", DAY, K1, 1, g, m)).decode()
+    assert "<partial_input" in xml, xml
+    assert '<points strategy="trailing_bias" count="4" with_signal="2">' in xml, xml
+    assert 'strategy="logistic_regress_always_trades" model="logreg_BE_v1" count="4" with_signal="1"' in xml, xml
+    assert 'strategy="logistic_regress_sens" model="logreg_BE_v1" count="4" with_signal="1"' in xml, xml
+
+
+def test_schema_7_refused_day_has_no_blocks_even_with_model_rows():
+    """A day refused as a whole lists nothing — for any strategy. The models
+    read the same incomplete input, and blocks beside a <no_forecast> would
+    contradict it."""
+    g = _v7_forecast([None, None], ["input_incomplete:2026-12-14:IM"] * 2)
+    m = _v7_model([1, -1], [0, -1])
+    xml = P._render(P._forecast_doc("BE", DAY, K1, 1, g, m)).decode()
+    assert "<no_forecast" in xml, xml
+    assert "<points" not in xml, xml
+    assert "with_signal" not in xml, xml
+
+
+def test_schema_7_a_pass_the_model_did_not_write_has_one_block():
+    """A model that failed is logged and the rule goes on: the file is
+    published with the trailing-bias block alone."""
+    g = _v7_forecast([1, -1])
+    empty = _v7_model([1, -1], [0, -1]).iloc[0:0]
+    for models in (None, empty):
+        xml = P._render(P._forecast_doc("BE", DAY, K1, 1, g, models)).decode()
+        assert xml.count("<points") == 1, xml
+        assert 'strategy="trailing_bias"' in xml, xml
+
+
+def test_schema_6_rows_render_as_before_even_with_model_rows():
+    """The archive stays schema 6. Model rows for the same pass must not leak
+    into a schema-6 file, or every published file would re-render differently
+    and the frozen-file check would refuse the lot."""
+    g = _v7_forecast([1, -1]).assign(schema_version=6)
+    m = _v7_model([1, -1], [0, -1])
+    with_models = P._render(P._forecast_doc("BE", DAY, K1, 1, g, m))
+    without = P._render(P._forecast_doc("BE", DAY, K1, 1, g))
+    assert with_models == without
+    xml = without.decode()
+    assert '<quality ptu="2" with_signal="2"' in xml, xml
+    assert '<points count="2">' in xml, xml
+    assert "strategy=" not in xml, xml
+    assert "0 = the strategy" not in xml, xml
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):
