@@ -74,14 +74,16 @@ from src.workflow import (PROCESSED, ROOT, for_each_area, load_store,
 RESULTS_DIR = os.path.join(ROOT, cfg.path("results"))
 FORECASTS = os.path.join(RESULTS_DIR, "forecasts.parquet")
 SCORES = os.path.join(RESULTS_DIR, "scores.parquet")
-# A model in SHADOW writes its morning decisions here, one file per model and
-# zone, never into the results and never published (2026-11-22).
-SHADOW_DIR = os.path.join(PROCESSED, "shadow")
+# Every model writes its morning decisions here, one file per model and zone,
+# never into the results (2026-11-22). Was data/processed/shadow until schema 7,
+# when the model decisions began to be published: the mode of each row is in
+# its own `model_mode` column, the folder does not repeat it (2026-12-16).
+MODELS_DIR = os.path.join(PROCESSED, "models")
 
 
-def shadow_path(kind: str, area: str) -> str:
-    """data/processed/shadow/<kind>_<area>.parquet, e.g. logistic_regression_EE."""
-    return os.path.join(SHADOW_DIR, f"{kind}_{area}.parquet")
+def model_path(kind: str, area: str) -> str:
+    """data/processed/models/<kind>_<area>.parquet, e.g. logistic_regression_EE."""
+    return os.path.join(MODELS_DIR, f"{kind}_{area}.parquet")
 # `area` belongs in the key even while there is only one zone. Without it, an FR
 # row and an NL row for the same PTU computed at the same instant are the same
 # key, and _append's drop_duplicates would discard one WITHOUT a word — a loss
@@ -586,7 +588,7 @@ def shadow_models(m: pd.DataFrame, current_ts: pd.Timestamp, area: str,
                  kind, area, current_ts, decided, n, x["sensitivity"].iloc[0],
                  buy, sell, idle, spec["name"], written)
         if persist:
-            path = shadow_path(kind, area)
+            path = model_path(kind, area)
             _append(path, x, list(x.columns))
 
 

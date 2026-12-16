@@ -49,7 +49,7 @@ from xml.etree import ElementTree as ET
 import pandas as pd
 
 import src.config as cfg
-from src.workflow_compute import FORECASTS, SCORES, market_day
+from src.workflow_compute import FORECASTS, SCORES, MODELS_DIR, market_day
 from src.workflow import setup_logging
 
 # Every path in this project is anchored to the REPOSITORY, never to the
@@ -65,6 +65,23 @@ UNIT = "EUR per 1 MW of trading quantity"
 
 ACTION_CODES = ("+1 = buy on the day-ahead auction and settle in imbalance; "
                 "-1 = sell. The attribute is absent when no action was issued.")
+
+# Schema 7: a strategy may decide to stay out of a quarter-hour. That is 0 — a
+# decision — and is not the same as the absent attribute, which still means
+# that no decision was issued at all.
+ACTION_CODES_V7 = ("+1 = buy on the day-ahead auction and settle in imbalance; "
+                   "-1 = sell; 0 = the strategy decided not to trade this "
+                   "quarter-hour. The attribute is absent when no action was "
+                   "issued.")
+
+# Schema 7: one <points> block per strategy. The trailing-bias rule is in every
+# file; a zone that runs models adds one block per model strategy. The public
+# strategy name is fixed here, the model's column in its table on the left.
+STRATEGY_TRAILING_BIAS = "trailing_bias"
+MODEL_STRATEGIES = {
+    "logistic_regression": [("action", "logistic_regress_always_trades"),
+                            ("action_sens", "logistic_regress_sens")],
+}
 
 ATTRIBUTION = (
     "Derived from data published on the ENTSO-E Transparency Platform "
@@ -183,6 +200,10 @@ def _v6(version: dict) -> bool:
     return int(version["schema"]) >= 6
 
 
+def _v7(version: dict) -> bool:
+    return int(version["schema"]) >= 7
+
+
 def _value_names(version: dict) -> dict:
     return PUBLISHED_NAME if _v4(version) else {c: c for c in SCORE_VALUES}
 
@@ -250,7 +271,9 @@ def _root(kind: str, area: str, day: pd.Timestamp, knownby, calc_iteration: int,
 
     ET.SubElement(root, "publisher", **_publisher(g))
     ET.SubElement(root, "unit").text = UNIT
-    if _v4(version):
+    if _v7(version):
+        ET.SubElement(root, "action_codes").text = ACTION_CODES_V7
+    elif _v4(version):
         ET.SubElement(root, "action_codes").text = ACTION_CODES
     ET.SubElement(root, "attribution").text = ATTRIBUTION
     ET.SubElement(root, "notice").text = NOTICE
@@ -335,14 +358,55 @@ def parse_skip_reason(reason: str) -> dict:
     return attrs
 
 
-def _forecast_doc(area, day, knownby, calc_iteration, g) -> ET.Element:
-    root = _root("forecast", area, day, knownby, calc_iteration, _version(g),
+def _points_block(root: ET.Element, rows: pd.DataFrame, col: str,
+                  attrs: dict) -> None:
+    """
+    One <points> block (schema 7): the strategy's decision for every PTU.
+    `with_signal` belongs to the block, not to <quality>: two strategies on the
+    same input can decide a different number of quarter-hours.
+    """
+    acted = rows[col].notna()
+    points = ET.SubElement(root, "points", **attrs, count=str(len(rows)),
+                           with_signal=str(int(acted.sum())))
+    for _, r in rows.sort_values("delivery_ts").iterrows():
+        p = {"ts": _ts(r["delivery_ts"])}
+        if pd.notna(r[col]):
+            p["action"] = str(int(r[col]))
+        ET.SubElement(points, "p", **p)
+
+
+def _model_blocks(root: ET.Element, models: pd.DataFrame | None) -> None:
+    """
+    The model strategies of this pass, after the trailing-bias block.
+
+    Read from the models' own tables, keyed by the same (area, knownby_ts) as
+    the forecast: a model decides on the same matrix at the same instant. What
+    is rendered depends on the rows only, not on today's settings — a model
+    later taken out of settings.json must not change a file already published.
+    A pass for which a model wrote nothing (it failed; the rule went on) gets
+    no block for it.
+    """
+    if models is None or models.empty:
+        return
+    for kind in sorted(models["model_kind"].unique()):
+        rows = models[models["model_kind"] == kind]
+        name = str(rows["model_name"].iloc[0])
+        for col, strategy in MODEL_STRATEGIES[kind]:
+            _points_block(root, rows, col,
+                          {"strategy": strategy, "model": name})
+
+
+def _forecast_doc(area, day, knownby, calc_iteration, g,
+                  models: pd.DataFrame | None = None) -> ET.Element:
+    version = _version(g)
+    root = _root("forecast", area, day, knownby, calc_iteration, version,
                  _params(g), g)
     formed = g["action"].notna()
-    ET.SubElement(root, "quality",
-                  ptu=str(len(g)),
-                  with_signal=str(int(formed.sum())),
-                  data_through=_ts(g["data_through"].max()))
+    quality = {"ptu": str(len(g))}
+    if not _v7(version):
+        quality["with_signal"] = str(int(formed.sum()))
+    quality["data_through"] = _ts(g["data_through"].max())
+    ET.SubElement(root, "quality", **quality)
     reason = _skip_reason(g)
     if reason is not None and not formed.any():
         # No <points> at all. There is nothing to list: not one PTU of this day
@@ -366,6 +430,11 @@ def _forecast_doc(area, day, knownby, calc_iteration, g) -> ET.Element:
         ET.SubElement(root, "partial_input",
                       **parse_skip_reason(reason),
                       hours=",".join(f"{h:02d}" for h in hours))
+
+    if _v7(version):
+        _points_block(root, g, "action", {"strategy": STRATEGY_TRAILING_BIAS})
+        _model_blocks(root, models)
+        return root
 
     points = ET.SubElement(root, "points", count=str(len(g)))
     for _, r in g.sort_values("delivery_ts").iterrows():
@@ -404,6 +473,21 @@ def _write(path: Path, payload: bytes, force: bool) -> str:
     return "written"
 
 
+def read_models() -> pd.DataFrame:
+    """
+    Every model table on disk, one frame: `<kind>_<area>.parquet` in the
+    models directory, for the kinds publication knows how to render. All of
+    them, whatever settings.json says today (see `_model_blocks`).
+    """
+    frames = []
+    for kind in sorted(MODEL_STRATEGIES):
+        for path in sorted(Path(MODELS_DIR).glob(f"{kind}_*.parquet")):
+            frames.append(pd.read_parquet(path))
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True)
+
+
 def read_results(kind: str) -> pd.DataFrame:
     """Every zone's forecasts (or scores) — one table, already keyed by area."""
     table = {"forecast": FORECASTS, "score": SCORES}[kind]
@@ -420,6 +504,7 @@ def publish(kind: str, day_from: date | None = None, day_to: date | None = None,
         return pd.DataFrame()
 
     rows, counts = [], {"written": 0, "unchanged": 0, "empty": 0, "conflict": 0}
+    models = read_models() if kind == "forecast" else pd.DataFrame()
 
     for area, per_area in df.groupby("area"):
         per_area = per_area.assign(day=market_day(per_area["delivery_ts"], area))
@@ -443,8 +528,15 @@ def publish(kind: str, day_from: date | None = None, day_to: date | None = None,
                 continue
 
             n = int(order.loc[(day, knownby)])
-            doc = (_score_doc if kind == "score" else _forecast_doc)(
-                area, day, knownby, n, g)
+            if kind == "score":
+                doc = _score_doc(area, day, knownby, n, g)
+            else:
+                g_models = None
+                if not models.empty:
+                    mask = ((models["area"] == area)
+                            & (models["knownby_ts"] == knownby))
+                    g_models = models[mask]
+                doc = _forecast_doc(area, day, knownby, n, g, g_models)
             path = _path(kind, area, day, knownby)
             try:
                 status = _write(path, _render(doc), force)
