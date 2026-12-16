@@ -315,7 +315,7 @@
     "paths": [
       "data/raw",
       "data/processed/results",
-      "data/processed/shadow",
+      "data/processed/models",
       "data/fx",
       "outputs",
       "settings.json",
