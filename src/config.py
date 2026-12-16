@@ -90,8 +90,8 @@ def zone_models(area: str) -> dict:
     needs (inputs, step, lags, sensitivity) is in that folder's meta.json, so
     it is not repeated here. A zone without the block runs trailing bias only.
 
-    "shadow": decided every morning and written to data/processed/shadow,
-    nothing stored in the results, nothing published. "live": not built yet.
+    "shadow": decided every morning and written to data/processed/models,
+    nothing stored in the results; published from schema 7 (2026-12-16). "live": not built yet.
     """
     models = dict(zone(area).get("models", {}))
     for kind, spec in models.items():
