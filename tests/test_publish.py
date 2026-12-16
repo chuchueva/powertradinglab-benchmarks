@@ -370,8 +370,8 @@ def test_schema_7_portfolio_zone_has_three_blocks_in_order():
     m = _v7_model([1, 1, -1, -1], [1, 0, 0, -1])
     xml = P._render(P._forecast_doc("BE", DAY, K1, 1, g, m)).decode()
     tb = xml.index('strategy="trailing_bias"')
-    always = xml.index('strategy="logistic_regress_always_trades" model="logreg_BE_v1" count="4" with_signal="4"')
-    sens = xml.index('strategy="logistic_regress_sens" model="logreg_BE_v1" count="4" with_signal="4"')
+    always = xml.index('strategy="logistic_regression_always_trades" model="logreg_BE_v1" count="4" with_signal="4"')
+    sens = xml.index('strategy="logistic_regression_sens" model="logreg_BE_v1" count="4" with_signal="4"')
     assert tb < always < sens, xml
     assert xml.count('action="0"') == 2, xml
     assert xml.count("<points") == 3, xml
@@ -386,8 +386,8 @@ def test_schema_7_partial_day_counts_each_block_on_its_own():
     xml = P._render(P._forecast_doc("BE", DAY, K1, 1, g, m)).decode()
     assert "<partial_input" in xml, xml
     assert '<points strategy="trailing_bias" count="4" with_signal="2">' in xml, xml
-    assert 'strategy="logistic_regress_always_trades" model="logreg_BE_v1" count="4" with_signal="1"' in xml, xml
-    assert 'strategy="logistic_regress_sens" model="logreg_BE_v1" count="4" with_signal="1"' in xml, xml
+    assert 'strategy="logistic_regression_always_trades" model="logreg_BE_v1" count="4" with_signal="1"' in xml, xml
+    assert 'strategy="logistic_regression_sens" model="logreg_BE_v1" count="4" with_signal="1"' in xml, xml
 
 
 def test_schema_7_refused_day_has_no_blocks_even_with_model_rows():

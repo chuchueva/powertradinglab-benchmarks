@@ -79,8 +79,8 @@ ACTION_CODES_V7 = ("+1 = buy on the day-ahead auction and settle in imbalance; "
 # strategy name is fixed here, the model's column in its table on the left.
 STRATEGY_TRAILING_BIAS = "trailing_bias"
 MODEL_STRATEGIES = {
-    "logistic_regression": [("action", "logistic_regress_always_trades"),
-                            ("action_sens", "logistic_regress_sens")],
+    "logistic_regression": [("action", "logistic_regression_always_trades"),
+                            ("action_sens", "logistic_regression_sens")],
 }
 
 ATTRIBUTION = (
