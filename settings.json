@@ -199,13 +199,7 @@
         "DA": "EUR",
         "IM": "EUR"
       },
-      "mode": "live",
-      "models": {
-        "logistic_regression": {
-          "mode": "shadow",
-          "name": "logreg_AT_v1"
-        }
-      }
+      "mode": "live"
     },
     "HU": {
       "eic": "10YHU-MAVIR----U",
