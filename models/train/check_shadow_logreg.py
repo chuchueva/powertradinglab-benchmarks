@@ -1,7 +1,7 @@
 """
 Manual check of a model in SHADOW: replay the logistic regression at the
 instants the service really decided, compare with what it wrote to
-data/processed/shadow/logistic_regression_<ZONE>.parquet, then see what both
+data/processed/models/logistic_regression_<ZONE>.parquet, then see what both
 variants earned on the days that have settled, next to trailing bias.
 
 Expected: 0 slots differ. A difference means the live path and the replay do
@@ -21,7 +21,7 @@ area = "EE"
 kind = "logistic_regression"
 tol = 1e-12                      # p_buy, computed by the same formula
 
-shadow = pd.read_parquet(wc.shadow_path(kind, area))
+shadow = pd.read_parquet(wc.model_path(kind, area))
 model_name = shadow["model_name"].iloc[-1]
 meta, scaler, model = load_model(model_name)
 features = meta["features"]

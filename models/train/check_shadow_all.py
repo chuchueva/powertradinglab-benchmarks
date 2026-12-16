@@ -47,7 +47,7 @@ scores = pd.read_parquet(wc.SCORES)
 
 rows = []
 for area in areas:
-    shadow_file = wc.shadow_path(kind, area)
+    shadow_file = wc.model_path(kind, area)
     shadow = pd.read_parquet(shadow_file)
     model_name = shadow["model_name"].iloc[-1]
     meta, scaler, model = load_model(model_name)
