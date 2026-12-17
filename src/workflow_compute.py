@@ -84,6 +84,23 @@ MODELS_DIR = os.path.join(PROCESSED, "models")
 def model_path(kind: str, area: str) -> str:
     """data/processed/models/<kind>_<area>.parquet, e.g. logistic_regression_EE."""
     return os.path.join(MODELS_DIR, f"{kind}_{area}.parquet")
+
+
+# The model kinds the scorer knows. A kind's decision table carries `action`
+# (always trades, +1/-1) and `action_sens` (+1/0/-1).
+MODEL_KINDS = ("logistic_regression",)
+
+# What each model decision EARNED, one file per model kind and zone, beside the
+# decisions and never in the results table (2026-12-17). Same key as every
+# other table: (area, knownby_ts, delivery_ts), knownby_ts being the scoring
+# pass. A subfolder, so that it does not match the decision tables'
+# <kind>_<area>.parquet pattern.
+MODEL_SCORES_DIR = os.path.join(MODELS_DIR, "scores")
+
+
+def model_score_path(kind: str, area: str) -> str:
+    """data/processed/models/scores/<kind>_<area>.parquet."""
+    return os.path.join(MODEL_SCORES_DIR, f"{kind}_{area}.parquet")
 # `area` belongs in the key even while there is only one zone. Without it, an FR
 # row and an NL row for the same PTU computed at the same instant are the same
 # key, and _append's drop_duplicates would discard one WITHOUT a word — a loss
@@ -115,6 +132,12 @@ FORECAST_COLS = ["delivery_ts", "knownby_ts", "area", "action", "sig_buy",
 SCORE_COLS = ["delivery_ts", "knownby_ts", "area", "action", "action_pnl",
               "always_buy", "always_sell", "ideal", "devil",
               "n_days", "skip_reason"] + VERSION_COLS + PARAM_COLS + PUBLISHER_COLS
+# decision_ts: the pass that issued the decision; knownby_ts: the scoring pass.
+MODEL_SCORE_COLS = ["delivery_ts", "knownby_ts", "area", "model_kind",
+                    "model_name", "decision_ts", "action", "action_sens",
+                    "da_buy_limit", "da_sell_limit",
+                    "filled_action", "filled_action_sens",
+                    "action_pnl", "action_sens_pnl"] + VERSION_COLS
 
 
 def _version_cols() -> dict:
@@ -787,9 +810,88 @@ def score(current_ts: pd.Timestamp, area: str,
     if persist:
         _append(SCORES, out, SCORE_COLS)
     _log_scored(log, area, current_ts, out, reasons, settled)
+    # The models are graded on the same PTU, in the same pass, into their own
+    # tables. A failure there is logged; the benchmark score above stands.
+    try:
+        score_models(todo, current_ts, area, log, persist)
+    except Exception:                    # noqa: BLE001 - logged, the score stands
+        log.exception("score models %s @ %s: FAILED — the trailing-bias score "
+                      "is not affected", area, current_ts)
     _log_waiting(log, area, current_ts, days, settled, first_done, final_done,
                  final_day, set(reasons))
     return out[SCORE_COLS]
+
+
+def _limit(v) -> float | None:
+    """A bid limit from a decision row: <NA>/None means no limit."""
+    if v is None or pd.isna(v):
+        return None
+    return float(v)
+
+
+def score_models(todo: pd.DataFrame, current_ts: pd.Timestamp, area: str,
+                 log, persist: bool) -> pd.DataFrame:
+    """
+    What every model's decision earned on the PTU of `todo` — the matrix rows
+    score() is grading in this pass (price_da, always_buy, always_sell).
+
+    The decision is the model's own table as it stood at current_ts (as_of:
+    issued before now, latest pass per PTU), exactly as score() reads the
+    trailing-bias forecast. The bid limits are applied here, at scoring:
+    filled_action() turns an unfilled bid into 0, and action_pnl() of 0 is 0.
+    The trailing-bias benchmark has no limits and is not touched.
+
+    Every model table on disk for the zone is scored, whatever settings.json
+    says today: a day decided by a model must still get its as-final pass after
+    the model is switched off.
+    """
+    from models.actions import filled_action
+
+    frames = []
+    for kind in MODEL_KINDS:
+        path = model_path(kind, area)
+        if not os.path.exists(path):
+            continue
+        dec = pd.read_parquet(path)
+        dec = C.as_of(dec, current_ts)
+        dec = dec.reindex(columns=["delivery_ts", "knownby_ts", "model_kind",
+                                   "model_name", "action", "action_sens",
+                                   "da_buy_limit", "da_sell_limit"])
+        dec = dec.rename(columns={"knownby_ts": "decision_ts"})
+        prices = todo[["delivery_ts", "price_da", "always_buy", "always_sell"]]
+        j = prices.merge(dec, how="inner", on="delivery_ts", validate="one_to_one")
+        if j.empty:
+            continue
+
+        parts = []
+        groups = j.groupby(["da_buy_limit", "da_sell_limit"], dropna=False)
+        for (buy_limit, sell_limit), g in groups:
+            g = g.copy()
+            g["filled_action"] = filled_action(g["action"], g["price_da"],
+                                               _limit(buy_limit), _limit(sell_limit))
+            g["filled_action_sens"] = filled_action(g["action_sens"], g["price_da"],
+                                                    _limit(buy_limit), _limit(sell_limit))
+            parts.append(g)
+        out = pd.concat(parts, ignore_index=True)
+        out["action_pnl"] = C.action_pnl(out["filled_action"], out["always_buy"],
+                                         out["always_sell"])
+        out["action_sens_pnl"] = C.action_pnl(out["filled_action_sens"],
+                                              out["always_buy"], out["always_sell"])
+        out = out.assign(knownby_ts=current_ts, area=area, **_version_cols())
+
+        days = market_day(out["delivery_ts"], area).nunique()
+        log.info("score model %s %s @ %s: %d PTU over %d day(s), "
+                 "always_trades=%.2f, sens=%.2f EUR/MW (model %s)",
+                 kind, area, current_ts, len(out), days,
+                 out["action_pnl"].sum(), out["action_sens_pnl"].sum(),
+                 out["model_name"].iloc[-1])
+        if persist:
+            _append(model_score_path(kind, area), out, MODEL_SCORE_COLS)
+        frames.append(out[MODEL_SCORE_COLS])
+
+    if not frames:
+        return pd.DataFrame(columns=MODEL_SCORE_COLS)
+    return pd.concat(frames, ignore_index=True)
 
 
 def _days_list(days: list, cap: int = 5) -> str:
