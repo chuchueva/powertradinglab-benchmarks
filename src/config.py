@@ -307,6 +307,39 @@ def public_from() -> date | None:
     return date.fromisoformat(v) if v else None
 
 
+_PORTFOLIO = SETTINGS.get("portfolio", {})
+
+
+def portfolio_start_day() -> date:
+    """
+    The first DELIVERY day of the Portfolio (its decision is made the day
+    before). The Portfolio files are rebuilt from the tables on every run, so
+    moving this date recomputes them, the running total included. Set early
+    for a dry run, then to 2027-01-01 by hand (2026-12-17).
+    """
+    return date.fromisoformat(str(_PORTFOLIO["start_day"]))
+
+
+def portfolio_end_day() -> date:
+    """The last delivery day of the Portfolio, inclusive."""
+    return date.fromisoformat(str(_PORTFOLIO["end_day"]))
+
+
+def portfolio_zones() -> list[str]:
+    """
+    The Portfolio zones — an explicit list, not "every zone that runs a
+    model". Membership is a decision of the Portfolio document; switching a
+    model on or off in a zone must not change it.
+    """
+    zones = list(_PORTFOLIO.get("zones", []))
+    unknown = [z for z in zones if z not in SETTINGS["zones"]]
+    if unknown:
+        raise ValueError(f"portfolio.zones: not in settings zones: {unknown}")
+    if portfolio_end_day() < portfolio_start_day():
+        raise ValueError("portfolio.end_day is before portfolio.start_day")
+    return zones
+
+
 def publication_parameters(day: date | None = None) -> dict:
     """Everything in settings that can move a published number, in one dict —
     for the header of every published file. Extend this when a new setting
