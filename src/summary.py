@@ -56,8 +56,10 @@ from pathlib import Path
 import pandas as pd
 
 import src.config as cfg
-from src.publish import (OUT_DIR, PUBLISHED_NAME, _path, _skip_reason,
-                         read_results, rel)
+import src.portfolio as portfolio
+from src.publish import (MODEL_STRATEGIES, OUT_DIR, PUBLISHED_NAME,
+                         STRATEGY_TRAILING_BIAS, _path, _skip_reason, _v7,
+                         _version, read_models, read_results, rel)
 from src.workflow import setup_logging
 from src.workflow_compute import final_ts, market_day
 
@@ -98,23 +100,28 @@ DEFINITIONS = {
 COLUMNS = {
     "zone": "Bidding zone code.",
     "delivery_day": "The delivery day in the zone's own market time, ISO date.",
-    "ptu": "How many 15-minute periods the day was graded on. Less than a full "
+    "ptu": "How many 15-minute periods the day was scored on. Less than a full "
            "day means the source published fewer.",
     "ptu_with_action": "How many of those carried a decision of ours. The "
                        "denominator for trailing_bias_value.",
-    "pass": "as-known (graded the morning after delivery) or as-final (regraded "
+    "pass": "as-known (scored the morning after delivery) or as-final (rescored "
             "after imbalance settled).",
     "calc_iteration": "Which pass this is for this delivery day, counting from 1.",
     "knownby_ts": "The instant the row was computed — everything in it was "
                   "knowable then.",
     "source_file": "The frozen published document this row was derived from.",
 }
-FORECAST_COLS = ["zone", "delivery_day", "knownby_ts", "ptu", "ptu_buy",
-                 "ptu_sell", "ptu_no_action", "data_through", "skip_reason",
+FORECAST_COLS = ["zone", "delivery_day", "strategy", "model", "knownby_ts",
+                 "ptu", "ptu_buy", "ptu_sell", "ptu_zero", "ptu_no_action",
+                 "data_through", "skip_reason",
                  "schema_version", "methodology_version", "source_file"]
 FORECAST_COLUMNS = {
     "zone": "Bidding zone code.",
     "delivery_day": "The day the decision is FOR, in the zone's own market time.",
+    "strategy": "Which strategy decided: trailing_bias in every zone; the "
+                "Portfolio zones add logistic_regression_always_trades and "
+                "logistic_regression_sens. One row per strategy.",
+    "model": "The model that issued the decisions; empty for trailing_bias.",
     "knownby_ts": "When the decision was made. Always before the day-ahead gate "
                   "of the day before delivery_day.",
     "ptu": "15-minute periods in the delivery day (92, 96 or 100).",
@@ -122,8 +129,10 @@ FORECAST_COLUMNS = {
                "imbalance.",
     "ptu_sell": "Periods with action -1: sell on the day-ahead auction, settle in "
                 "imbalance.",
-    "ptu_no_action": "Periods with no action. ptu = ptu_buy + ptu_sell + "
-                     "ptu_no_action, always.",
+    "ptu_zero": "Periods with action 0: the strategy decided not to trade. "
+                "Only a strategy that may stay out issues it.",
+    "ptu_no_action": "Periods with no decision at all. ptu = ptu_buy + "
+                     "ptu_sell + ptu_zero + ptu_no_action, always.",
     "data_through": "The freshest fact the signal saw.",
     "skip_reason": "Empty: where there is no action, the signal did not form. "
                    "Set: the forecast was REFUSED, and the value says why "
@@ -259,6 +268,7 @@ def collect_forecasts(log) -> pd.DataFrame:
     df = read_results("forecast")
     if df.empty:
         return pd.DataFrame(columns=FORECAST_COLS)
+    models = read_models()
 
     floor = _floor()
     rows = []
@@ -280,21 +290,56 @@ def collect_forecasts(log) -> pd.DataFrame:
                 log.warning("summary: forecast %s %s has no published file yet; "
                             "the row is included with no source_file",
                             area, day.date())
-            act = g["action"]
             through = g["data_through"].max() if "data_through" in g else pd.NaT
-            rows.append({"zone": area, "delivery_day": day,
-                         "knownby_ts": knownby, "ptu": len(g),
-                         "ptu_buy": int((act == 1).sum()),
-                         "ptu_sell": int((act == -1).sum()),
-                         "ptu_no_action": int(act.isna().sum()),
-                         "data_through": through,
-                         "skip_reason": reason or "",
-                         "schema_version": int(g["schema_version"].iloc[0]),
-                         "methodology_version": int(g["methodology_version"].iloc[0]),
-                         "source_file": rel(path) if path.exists() else ""})
+            common = {"zone": area, "delivery_day": day,
+                      "knownby_ts": knownby,
+                      "data_through": through,
+                      "skip_reason": reason or "",
+                      "schema_version": int(g["schema_version"].iloc[0]),
+                      "methodology_version": int(g["methodology_version"].iloc[0]),
+                      "source_file": rel(path) if path.exists() else ""}
+            rows.append({**common, "order": 0,
+                         "strategy": STRATEGY_TRAILING_BIAS, "model": "",
+                         **_counts(g["action"])})
+
+            # Model strategies: schema 7 rows only, and the same rule as the
+            # XML — a day refused as a whole lists no strategy at all.
+            if not _v7(_version(g)) or models.empty:
+                continue
+            if reason is not None and not g["action"].notna().any():
+                continue
+            mask = (models["area"] == area) & (models["knownby_ts"] == knownby)
+            mp = models[mask]
+            order = 1
+            for kind in sorted(mp["model_kind"].unique()):
+                rk = mp[mp["model_kind"] == kind]
+                name = str(rk["model_name"].iloc[0])
+                for col, strategy in MODEL_STRATEGIES[kind]:
+                    rows.append({**common, "order": order,
+                                 "strategy": strategy, "model": name,
+                                 **_counts(rk[col])})
+                    order += 1
     if not rows:
         return pd.DataFrame(columns=FORECAST_COLS)
-    return pd.DataFrame(rows, columns=FORECAST_COLS).sort_values(["zone", "delivery_day"])
+    out = pd.DataFrame(rows).sort_values(["zone", "delivery_day", "order"])
+    return out[FORECAST_COLS]
+
+
+def _counts(act: pd.Series) -> dict:
+    """One strategy's day, counted: +1, -1, 0 and no decision."""
+    return {"ptu": len(act),
+            "ptu_buy": int((act == 1).sum()),
+            "ptu_sell": int((act == -1).sum()),
+            "ptu_zero": int((act == 0).sum()),
+            "ptu_no_action": int(act.isna().sum())}
+
+
+def _last_days(g: pd.DataFrame, n: int) -> pd.DataFrame:
+    """The rows of the last n delivery DAYS — not the last n rows: from schema
+    7 a Portfolio zone has one forecast row per strategy and day."""
+    days = sorted(g["delivery_day"].unique())
+    keep = days[-n:]
+    return g[g["delivery_day"].isin(keep)]
 
 
 def _ts(t) -> str:
@@ -370,6 +415,13 @@ def _index_json(rows: pd.DataFrame) -> str:
                                "of that zone's daily rows; final once settled, "
                                "open while running",
         "monthly_columns": MONTHLY_COLUMNS,
+        "portfolio": {
+            "zones": cfg.portfolio_zones(),
+            "start_day": f"{cfg.portfolio_start_day():%Y-%m-%d}",
+            "end_day": f"{cfg.portfolio_end_day():%Y-%m-%d}",
+            "daily_columns": portfolio.DAILY_COLUMNS,
+            "monthly_columns": portfolio.MONTHLY_COLUMNS,
+        },
         "zones": sorted(rows["zone"].unique().tolist()),
         "files": files,
     }, indent=2, sort_keys=False) + "\n"
@@ -417,14 +469,25 @@ def build(log=None) -> int:
     for zone, g in fc.groupby("zone"):
         g = g.sort_values("delivery_day")
         for name, part in ((f"{zone}_forecasts.csv", g),
-                           (f"{zone}_forecasts-90d.csv", g.tail(RECENT_DAYS)),
-                           (f"{zone}_forecasts-latest.csv", g.tail(1))):
+                           (f"{zone}_forecasts-90d.csv", _last_days(g, RECENT_DAYS)),
+                           (f"{zone}_forecasts-latest.csv", _last_days(g, 1))):
             if _put(V1 / name, _csv_forecasts(part)):
                 changed.append(name)
     if not fc.empty:
-        fc_latest = fc.groupby("zone").tail(1).sort_values("zone")
+        parts = []
+        for zone, g in fc.groupby("zone"):
+            parts.append(_last_days(g, 1))
+        fc_latest = pd.concat(parts, ignore_index=True)
         if _put(V1 / "forecasts-latest.csv", _csv_forecasts(fc_latest)):
             changed.append("forecasts-latest.csv")
+    # The Portfolio: its zones only, from its start day, all strategies.
+    pd_daily = portfolio.daily(rows)
+    pd_monthly = portfolio.monthly(pd_daily)
+    if _put(V1 / "portfolio-daily.csv", portfolio.csv_daily(pd_daily)):
+        changed.append("portfolio-daily.csv")
+    if _put(V1 / "portfolio-monthly.csv", portfolio.csv_monthly(pd_monthly)):
+        changed.append("portfolio-monthly.csv")
+
     # Last, because it checksums the others.
     if _put(V1 / "index.json", _index_json(rows)):
         changed.append("index.json")

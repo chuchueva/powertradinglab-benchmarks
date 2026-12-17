@@ -160,14 +160,64 @@ def _fc(day: str, knownby: str, actions, area: str = "NL",
         "schema_version": 6, "methodology_version": 3})
 
 
-def _collect_fc(frame, floor=None):
-    S_read, S_floor = S.read_results, S.cfg.public_from
+def _collect_fc(frame, floor=None, models=None):
+    S_read, S_floor, S_models = S.read_results, S.cfg.public_from, S.read_models
+    if models is None:
+        models = pd.DataFrame()
     S.read_results = lambda kind: frame
     S.cfg.public_from = lambda: floor
+    S.read_models = lambda: models
     try:
         return S.collect_forecasts(_Log())
     finally:
         S.read_results, S.cfg.public_from = S_read, S_floor
+        S.read_models = S_models
+
+
+def _model_fc(forecast, action, action_sens):
+    """Model decisions for the same pass and PTU as `forecast`."""
+    return pd.DataFrame({
+        "delivery_ts": forecast["delivery_ts"].to_numpy(),
+        "knownby_ts": forecast["knownby_ts"].iloc[0], "area": "NL",
+        "action": pd.array(action, dtype="Int8"),
+        "action_sens": pd.array(action_sens, dtype="Int8"),
+        "model_kind": "logistic_regression", "model_name": "logreg_NL_v1",
+        "model_mode": "shadow"})
+
+
+def test_schema_7_a_forecast_has_one_row_per_strategy():
+    """
+    Schema 7: trailing_bias, then the model's two strategies, each counted on
+    its own. A 0 is a decision to stay out and goes to ptu_zero, not to
+    ptu_no_action; the four counters still add up to ptu.
+    """
+    f = _fc("2026-12-13", "2026-12-12T10:43:00", [1, -1, 1, None])
+    f["schema_version"] = 7
+    m = _model_fc(f, [1, 1, -1, -1], [1, 0, 0, None])
+    rows = _collect_fc(f, models=m)
+    assert list(rows["strategy"]) == ["trailing_bias",
+                                      "logistic_regression_always_trades",
+                                      "logistic_regression_sens"]
+    assert list(rows["model"]) == ["", "logreg_NL_v1", "logreg_NL_v1"]
+    sens = rows.iloc[2]
+    assert (sens["ptu_buy"], sens["ptu_sell"], sens["ptu_zero"],
+            sens["ptu_no_action"]) == (1, 0, 2, 1)
+    total = rows["ptu_buy"] + rows["ptu_sell"] + rows["ptu_zero"] + rows["ptu_no_action"]
+    assert (total == rows["ptu"]).all()
+
+
+def test_schema_6_and_refused_days_list_trailing_bias_only():
+    """Model rows follow the XML: none under schema 6, none on a day refused
+    as a whole."""
+    old = _fc("2026-12-13", "2026-12-12T10:43:00", [1, -1])
+    m = _model_fc(old, [1, 1], [0, 0])
+    assert list(_collect_fc(old, models=m)["strategy"]) == ["trailing_bias"]
+
+    refused = _fc("2026-12-13", "2026-12-12T10:43:00", [None, None],
+                  reason="input_incomplete:2026-12-11:IM")
+    refused["schema_version"] = 7
+    m = _model_fc(refused, [1, 1], [0, 0])
+    assert list(_collect_fc(refused, models=m)["strategy"]) == ["trailing_bias"]
 
 
 def test_a_forecast_counts_its_decision_in_ptu_and_the_counts_add_up():
@@ -209,7 +259,7 @@ def test_forecasts_obey_the_public_floor_and_the_newest_wins():
     r = rows.iloc[0]
     assert r["ptu_sell"] == 96, "the newest forecast of the day wins"
     csv = S._csv_forecasts(rows)
-    assert "NL,2026-09-17,2026-09-16T11:00:00Z,96,0,96,0,2026-09-15T00:00:00Z,," in csv
+    assert "NL,2026-09-17,trailing_bias,,2026-09-16T11:00:00Z,96,0,96,0,0,2026-09-15T00:00:00Z,," in csv
 
 def test_a_month_is_the_sum_of_its_days_and_settles_once():
     """
