@@ -5,7 +5,7 @@ worth trading, and is it still?
 
 Every day the service takes day-ahead and imbalance prices from the ENTSO-E
 Transparency Platform, publishes a decision for the next delivery day before the
-day-ahead gate, grades every finished day against five benchmarks, and freezes
+day-ahead gate, scores every finished day against five benchmarks, and freezes
 the result in a file that is never rewritten.
 
 - Site and data: <https://powertradinglab.org>

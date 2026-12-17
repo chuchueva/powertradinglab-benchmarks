@@ -28,7 +28,7 @@ the test docstrings say why the rule exists.
    rate: 1.0, never looked up. Other currencies are converted with the central
    bank reference rate of the day (ECB; NBU for UAH). Every rate carries its
    own `knownby_ts`, so a past decision can be replayed with the rates it had.
-8. **A delivery day is graded exactly twice:** as-known, when it first settles
+8. **A delivery day is scored exactly twice:** as-known, when it first settles
    complete; as-final, after the 20th of the following month.
 9. **Never invent data.** No half-published hour used as whole, no decision
    defaulted when the signal window has a hole (`<NA>` instead), no exchange
