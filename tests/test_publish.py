@@ -429,6 +429,76 @@ def test_schema_6_rows_render_as_before_even_with_model_rows():
     assert "0 = the strategy" not in xml, xml
 
 
+def _v7_score(action):
+    n = len(action)
+    ptus = pd.date_range("2026-12-14 23:00", periods=n, freq="15min", tz="UTC")
+    pnl = [None if a is None else 2.0 for a in action]
+    return pd.DataFrame({
+        "delivery_ts": ptus, "knownby_ts": K1, "area": "BE",
+        "action": pd.array(action, dtype="Int8"),
+        "action_pnl": pd.array(pnl, dtype="Float64"),
+        "always_buy": 2.0, "always_sell": -2.0, "ideal": 2.0, "devil": -2.0,
+        "schema_version": 7, "methodology_version": 4,
+    })
+
+
+def _v7_model_score(action, filled, action_sens, filled_sens):
+    n = len(action)
+    ptus = pd.date_range("2026-12-14 23:00", periods=n, freq="15min", tz="UTC")
+    return pd.DataFrame({
+        "delivery_ts": ptus, "knownby_ts": K1, "area": "BE",
+        "model_kind": "logistic_regression", "model_name": "logreg_BE_v1",
+        "action": pd.array(action, dtype="Int8"),
+        "filled_action": pd.array(filled, dtype="Int8"),
+        "action_sens": pd.array(action_sens, dtype="Int8"),
+        "filled_action_sens": pd.array(filled_sens, dtype="Int8"),
+        "action_pnl": [2.0 * a for a in filled],
+        "action_sens_pnl": [2.0 * a for a in filled_sens],
+    })
+
+
+def test_schema_7_score_has_the_market_once_and_a_block_per_strategy():
+    """
+    Schema 7: the four market values once per file, then one block per
+    strategy with only what that strategy did. The block's `value` is the
+    day's total; a model's points also say what the auction filled.
+    """
+    g = _v7_score([1, -1])
+    m = _v7_model_score([1, 1], [1, 0], [1, 0], [1, 0])
+    xml = P._render(P._score_doc("BE", DAY, K1, 1, g, m)).decode()
+    assert "<market_totals " in xml and '<market count="2">' in xml, xml
+    assert "<totals" not in xml, xml
+    assert '<points strategy="trailing_bias" count="2" with_action="2" value="4.0000">' in xml, xml
+    assert ('<points strategy="logistic_regression_always_trades" model="logreg_BE_v1" '
+            'count="2" with_action="2" value="2.0000">') in xml, xml
+    assert 'action="1" filled_action="0" value="0.0000"' in xml, "an unfilled bid earns 0"
+    assert ('<points strategy="logistic_regression_sens" model="logreg_BE_v1" '
+            'count="2" with_action="2" value="2.0000">') in xml, xml
+    # strategy values never sit in the market block
+    market = xml[xml.index("<market count"):xml.index("</market>")]
+    assert "action" not in market and 'value="' not in market.replace("_value", ""), market
+
+
+def test_schema_7_score_without_action_keeps_the_market_and_says_why():
+    g = _v7_score([None, None]).assign(
+        skip_reason="input_incomplete:2026-12-13:IM")
+    xml = P._render(P._score_doc("BE", DAY, K1, 1, g)).decode()
+    assert "<market_totals " in xml, xml
+    assert '<no_action reason="input_incomplete"' in xml, xml
+    assert '<points strategy="trailing_bias" count="2" with_action="0">' in xml, xml
+    assert ' action="' not in xml.split("</market>")[1], xml
+
+
+def test_schema_6_score_renders_as_before_even_with_model_rows():
+    g = _v7_score([1, -1]).assign(schema_version=6)
+    m = _v7_model_score([1, 1], [1, 0], [1, 0], [1, 0])
+    with_models = P._render(P._score_doc("BE", DAY, K1, 1, g, m))
+    without = P._render(P._score_doc("BE", DAY, K1, 1, g))
+    assert with_models == without
+    xml = without.decode()
+    assert "<totals " in xml and "<market" not in xml and "strategy=" not in xml, xml
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

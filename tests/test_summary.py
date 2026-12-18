@@ -50,16 +50,21 @@ def _day(day: str, knownby: str, seed: int = 0, area: str = "NL",
         "schema_version": 6, "methodology_version": 3})
 
 
-def _collect(frame, floor=None):
+def _collect(frame, floor=None, model_scores=None):
     """The public floor is patched too: these tests are built on August days,
     which the real settings now keep out of v1."""
     S_read, S_floor = S.read_results, S.cfg.public_from
+    S_model_scores = S.read_model_scores
+    if model_scores is None:
+        model_scores = pd.DataFrame()
     S.read_results = lambda kind: frame
     S.cfg.public_from = lambda: floor
+    S.read_model_scores = lambda: model_scores
     try:
         return S.collect(_Log())
     finally:
         S.read_results, S.cfg.public_from = S_read, S_floor
+        S.read_model_scores = S_model_scores
 
 
 def test_nothing_before_the_public_floor_reaches_a_reader():
@@ -277,7 +282,11 @@ def test_a_month_is_the_sum_of_its_days_and_settles_once():
     assert line["days_in_month"] == 30 and line["days_scored"] == 2
     assert line["days_with_decision"] == 1
     for c in S.VALUE_COLS:
-        assert abs(line[c] - rows[c].sum()) < 1e-9, c
+        expected = rows[c].sum(min_count=1)
+        if pd.isna(expected):
+            assert pd.isna(line[c]), c     # no value on any day: empty, not 0
+        else:
+            assert abs(line[c] - expected) < 1e-9, c
 
     # The as-final pass for both days, on the 20th of October: now it settles.
     final = pd.concat([sep,
@@ -291,6 +300,32 @@ def test_a_month_without_any_decision_has_an_empty_trailing_bias():
     """Empty, not zero: no decision is not a result of zero."""
     rows = _collect(_day("2026-09-01", "2026-09-02 09:40", acted=False))
     assert pd.isna(S.monthly(rows).iloc[0]["trailing_bias_value"])
+
+
+
+def _model_scores_for(day_frame):
+    """Model score rows for the same PTU and scoring pass as `day_frame`."""
+    n = len(day_frame)
+    return pd.DataFrame({
+        "delivery_ts": day_frame["delivery_ts"].to_numpy(),
+        "knownby_ts": day_frame["knownby_ts"].iloc[0], "area": "NL",
+        "model_kind": "logistic_regression", "model_name": "logreg_NL_v1",
+        "action_pnl": [1.5] * n, "action_sens_pnl": [0.5] * n})
+
+
+def test_schema_7_scores_carry_the_model_values_and_schema_6_does_not():
+    """A model value appears only in a schema-7 row: the frozen file the row
+    cites carries the model blocks from schema 7 on, never before."""
+    d = _day("2026-12-15", "2026-12-16 10:49", n=4)
+    ms = _model_scores_for(d)
+
+    old = _collect(d, model_scores=ms).iloc[0]
+    assert pd.isna(old["logistic_regression_always_trades_value"])
+    assert pd.isna(old["logistic_regression_sens_value"])
+
+    new = _collect(d.assign(schema_version=7), model_scores=ms).iloc[0]
+    assert abs(new["logistic_regression_always_trades_value"] - 6.0) < 1e-9
+    assert abs(new["logistic_regression_sens_value"] - 2.0) < 1e-9
 
 
 if __name__ == "__main__":
