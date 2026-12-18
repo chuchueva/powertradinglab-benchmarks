@@ -2,7 +2,7 @@
 The data the site is built from, pushed to the site repository.
 
 WHERE THINGS ARE. Three repositories, two machines. This step runs on the
-SERVER, at the end of every scheduled run, after the backup. It keeps its own
+SERVER, at the end of every scheduled run, just before the backup. It keeps its own
 checkout of `powertradinglab-site` in `site.work_dir` (`~/ptl-site`), outside
 this repository and beside `~/ptl-backup`, and writes into ONE folder of it,
 `site.data_dir` (`data/`). Everything else in that repository — the generator,

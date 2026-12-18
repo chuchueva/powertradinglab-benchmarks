@@ -97,13 +97,16 @@ run uv run python -m src.summary || rc=1
 # once a day cannot say much.
 run uv run python -m src.status || rc=1
 
+# The public data, to the site repository: v1, status.xml and the archive files
+# v1 cites. BEFORE the backup (2026-12-18): the decision must reach the public
+# repository before the day-ahead gate, and on 16 and 17 December source
+# retries left only 7.5 minutes, of which the backup took about one. A failure
+# here does not stop the backup — `|| rc=1` records it and the script goes on.
+run uv run python -m src.site_push || rc=1
+
 # Last, and after every kind of run — the store changes on polls too, so a copy
 # taken only on the daily run would leave the afternoon's measurements exposed.
 run uv run python -m src.backup || rc=1
-
-# The public data, to the site repository: v1, status.xml and the archive files
-# v1 cites. After the backup, so a failure here never delays the private copy.
-run uv run python -m src.site_push || rc=1
 
 echo "$(stamp) === done, exit $rc ==="
 exit $rc
