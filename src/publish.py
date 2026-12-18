@@ -49,7 +49,8 @@ from xml.etree import ElementTree as ET
 import pandas as pd
 
 import src.config as cfg
-from src.workflow_compute import FORECASTS, SCORES, MODELS_DIR, market_day
+from src.workflow_compute import (FORECASTS, MODEL_SCORES_DIR, MODELS_DIR,
+                                  SCORES, market_day)
 from src.workflow import setup_logging
 
 # Every path in this project is anchored to the REPOSITORY, never to the
@@ -78,6 +79,9 @@ ACTION_CODES_V7 = ("+1 = buy on the day-ahead auction and settle in imbalance; "
 # file; a zone that runs models adds one block per model strategy. The public
 # strategy name is fixed here, the model's column in its table on the left.
 STRATEGY_TRAILING_BIAS = "trailing_bias"
+# Score side of a model strategy: decision column -> (filled action, value).
+MODEL_SCORE_OF = {"action": ("filled_action", "action_pnl"),
+                  "action_sens": ("filled_action_sens", "action_sens_pnl")}
 MODEL_STRATEGIES = {
     "logistic_regression": [("action", "logistic_regression_always_trades"),
                             ("action_sens", "logistic_regression_sens")],
@@ -300,7 +304,65 @@ def _no_action_attrs(g: pd.DataFrame) -> dict:
     return {"reason": "no_forecast_issued"}
 
 
-def _score_doc(area, day, knownby, calc_iteration, g) -> ET.Element:
+def _score_doc_v7(root: ET.Element, g: pd.DataFrame,
+                  models: pd.DataFrame | None) -> ET.Element:
+    """
+    Schema 7: the market values once per file, then one <points> block per
+    strategy carrying only what that strategy did — its action, for a model
+    also the action after the auction (filled_action), and `value`. The day's
+    total is `value` on the block. A new strategy is one more block.
+    """
+    names = PUBLISHED_NAME
+    ET.SubElement(root, "market_totals",
+                  **{names[c]: _num(g[c].sum()) for c in MARKET_VALUES})
+    market = ET.SubElement(root, "market", count=str(len(g)))
+    for _, r in g.sort_values("delivery_ts").iterrows():
+        p = {"ts": _ts(r["delivery_ts"])}
+        for c in MARKET_VALUES:
+            p[names[c]] = _num(r[c])
+        ET.SubElement(market, "p", **p)
+
+    acted = g["action"].notna()
+    if not acted.any():
+        ET.SubElement(root, "no_action", **_no_action_attrs(g))
+    attrs = {"strategy": STRATEGY_TRAILING_BIAS, "count": str(len(g)),
+             "with_action": str(int(acted.sum()))}
+    if acted.any():
+        attrs["value"] = _num(g["action_pnl"].sum())
+    points = ET.SubElement(root, "points", **attrs)
+    for _, r in g.sort_values("delivery_ts").iterrows():
+        p = {"ts": _ts(r["delivery_ts"])}
+        if pd.notna(r["action"]):
+            p["action"] = str(int(r["action"]))
+            p["value"] = _num(r["action_pnl"])
+        ET.SubElement(points, "p", **p)
+
+    if models is None or models.empty:
+        return root
+    for kind in sorted(models["model_kind"].unique()):
+        rows = models[models["model_kind"] == kind].sort_values("delivery_ts")
+        name = str(rows["model_name"].iloc[-1])
+        for col, strategy in MODEL_STRATEGIES[kind]:
+            filled_col, value_col = MODEL_SCORE_OF[col]
+            decided = rows[col].notna()
+            attrs = {"strategy": strategy, "model": name,
+                     "count": str(len(rows)),
+                     "with_action": str(int(decided.sum()))}
+            if decided.any():
+                attrs["value"] = _num(rows[value_col].sum())
+            points = ET.SubElement(root, "points", **attrs)
+            for _, r in rows.iterrows():
+                p = {"ts": _ts(r["delivery_ts"])}
+                if pd.notna(r[col]):
+                    p["action"] = str(int(r[col]))
+                    p["filled_action"] = str(int(r[filled_col]))
+                    p["value"] = _num(r[value_col])
+                ET.SubElement(points, "p", **p)
+    return root
+
+
+def _score_doc(area, day, knownby, calc_iteration, g,
+               models: pd.DataFrame | None = None) -> ET.Element:
     version = _version(g)
     names = _value_names(version)
     root = _root("score", area, day, knownby, calc_iteration, version,
@@ -311,6 +373,8 @@ def _score_doc(area, day, knownby, calc_iteration, g) -> ET.Element:
             f"score {area} {day:%Y-%m-%d}: no action on any PTU, but the row is "
             f"schema {version['schema']}. A file without an action is schema 5 "
             f"or later — raise publication.schema_version before writing it.")
+    if _v7(version):
+        return _score_doc_v7(root, g, models)
     ET.SubElement(root, "totals",
                   **{names[c]: _num(g[c].sum())
                      for c in (SCORE_VALUES if acted.any() else MARKET_VALUES)})
@@ -488,6 +552,17 @@ def read_models() -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+def read_model_scores() -> pd.DataFrame:
+    """Every model score table on disk, one frame (data/processed/models/scores)."""
+    frames = []
+    for kind in sorted(MODEL_STRATEGIES):
+        for path in sorted(Path(MODEL_SCORES_DIR).glob(f"{kind}_*.parquet")):
+            frames.append(pd.read_parquet(path))
+    if not frames:
+        return pd.DataFrame()
+    return pd.concat(frames, ignore_index=True)
+
+
 def read_results(kind: str) -> pd.DataFrame:
     """Every zone's forecasts (or scores) — one table, already keyed by area."""
     table = {"forecast": FORECASTS, "score": SCORES}[kind]
@@ -504,7 +579,10 @@ def publish(kind: str, day_from: date | None = None, day_to: date | None = None,
         return pd.DataFrame()
 
     rows, counts = [], {"written": 0, "unchanged": 0, "empty": 0, "conflict": 0}
-    models = read_models() if kind == "forecast" else pd.DataFrame()
+    if kind == "forecast":
+        models = read_models()
+    else:
+        models = read_model_scores()
 
     for area, per_area in df.groupby("area"):
         per_area = per_area.assign(day=market_day(per_area["delivery_ts"], area))
@@ -529,7 +607,16 @@ def publish(kind: str, day_from: date | None = None, day_to: date | None = None,
 
             n = int(order.loc[(day, knownby)])
             if kind == "score":
-                doc = _score_doc(area, day, knownby, n, g)
+                g_models = None
+                if not models.empty:
+                    mask = ((models["area"] == area)
+                            & (models["knownby_ts"] == knownby))
+                    m = models[mask]
+                    # One scoring pass can grade many days (as-final takes a
+                    # month): keep this delivery day only.
+                    m_day = market_day(m["delivery_ts"], area)
+                    g_models = m[m_day == day]
+                doc = _score_doc(area, day, knownby, n, g, g_models)
             else:
                 g_models = None
                 if not models.empty:

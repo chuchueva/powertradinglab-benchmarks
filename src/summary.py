@@ -59,7 +59,8 @@ import src.config as cfg
 import src.portfolio as portfolio
 from src.publish import (MODEL_STRATEGIES, OUT_DIR, PUBLISHED_NAME,
                          STRATEGY_TRAILING_BIAS, _path, _skip_reason, _v7,
-                         _version, read_models, read_results, rel)
+                         _version, read_model_scores, read_models,
+                         read_results, rel)
 from src.workflow import setup_logging
 from src.workflow_compute import final_ts, market_day
 
@@ -70,8 +71,14 @@ RECENT_DAYS = 90
 # The public vocabulary, in the order a reader meets it: the two passive
 # positions, the two oracles, then ours.
 VALUE_COLS = ["passive_da_buy_value", "passive_da_sell_value",
-              "extractable_value", "adverse_value", "trailing_bias_value"]
+              "extractable_value", "adverse_value", "trailing_bias_value",
+              "logistic_regression_always_trades_value",
+              "logistic_regression_sens_value"]
 INTERNAL = {v: k for k, v in PUBLISHED_NAME.items()}
+# Schema 7: the model strategies, from the model score tables. Public column
+# = strategy name + "_value"; the right-hand side is the model table column.
+MODEL_VALUE_COLS = {"logistic_regression_always_trades_value": "action_pnl",
+                    "logistic_regression_sens_value": "action_sens_pnl"}
 COLS = (["zone", "delivery_day"] + VALUE_COLS +
         ["ptu", "ptu_with_action", "pass", "calc_iteration", "knownby_ts",
          "schema_version", "methodology_version", "source_file"])
@@ -96,6 +103,14 @@ DEFINITIONS = {
         "The result of the hourly trailing-bias rule, which picks the day-ahead "
         "side from a trailing mean per hour of day and uses only what was known "
         "before the auction closed. Empty where no decision was issued.",
+    "logistic_regression_always_trades_value":
+        "The result of the logistic regression that trades every period. Bids "
+        "carry a price limit; a bid the auction did not fill earns 0. Portfolio "
+        "zones only, from schema 7; empty elsewhere.",
+    "logistic_regression_sens_value":
+        "The result of the logistic regression that may stay out of a period "
+        "(action 0, earning 0). Same price limits. Portfolio zones only, from "
+        "schema 7; empty elsewhere.",
 }
 COLUMNS = {
     "zone": "Bidding zone code.",
@@ -170,6 +185,7 @@ def collect(log) -> pd.DataFrame:
     df = read_results("score")
     if df.empty:
         return pd.DataFrame(columns=COLS)
+    model_scores = read_model_scores()
 
     final_day = cfg.final_day_of_month()
     floor = _floor()
@@ -199,6 +215,7 @@ def collect(log) -> pd.DataFrame:
                             "is included with no source_file", area, day.date())
             values = {pub: g[col].sum(min_count=1)
                       for pub, col in INTERNAL.items()}
+            values.update(_model_values(model_scores, area, day, knownby, g))
             rows.append({"zone": area, "delivery_day": day, **values,
                          "ptu": len(g),
                          "ptu_with_action": int(g["action"].notna().sum()),
@@ -210,6 +227,28 @@ def collect(log) -> pd.DataFrame:
                          "methodology_version": int(g["methodology_version"].iloc[0]),
                          "source_file": rel(path) if path.exists() else ""})
     return pd.DataFrame(rows, columns=COLS).sort_values(["zone", "delivery_day"])
+
+
+def _model_values(model_scores: pd.DataFrame, area: str, day, knownby,
+                  g: pd.DataFrame) -> dict:
+    """
+    The model strategies' day values, from the same scoring pass as the row.
+    Schema 7 rows only — the frozen file the row cites carries them from
+    schema 7 on, and every number here must be traceable to that file.
+    """
+    empty = {pub: float("nan") for pub in MODEL_VALUE_COLS}
+    if not _v7(_version(g)) or model_scores.empty:
+        return empty
+    mask = ((model_scores["area"] == area)
+            & (model_scores["knownby_ts"] == knownby))
+    m = model_scores[mask]
+    if m.empty:
+        return empty
+    m = m[market_day(m["delivery_ts"], area) == day]
+    out = {}
+    for pub, col in MODEL_VALUE_COLS.items():
+        out[pub] = m[col].sum(min_count=1)
+    return out
 
 
 def monthly(rows: pd.DataFrame) -> pd.DataFrame:
