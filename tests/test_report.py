@@ -1,0 +1,42 @@
+"""Tests for the daily e-mail report: reading the run from the log."""
+
+import os
+import sys
+from datetime import date
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import src.report as R  # noqa: E402
+
+DAY = date(2026, 12, 17)
+LINES = [
+    "2026-12-17T10:40:12Z slot 10:40Z ERROR src.ingest: A44 HTTP 599 (...)",
+    "2026-12-17T10:50:51Z slot 10:40Z INFO tradinglab: publish forecast: 20 written, 927 already identical, 0 skipped as empty, 0 refused",
+    "2026-12-17T10:52:25Z slot 10:40Z INFO tradinglab: site_push: pushed 38fa3cc — 2853 files in data/",
+]
+
+
+def test_the_push_is_measured_against_the_gate_of_tomorrow():
+    margin, line = R.push_margin(LINES, DAY)
+    assert abs(margin - (7 + 35 / 60)) < 1e-6, margin       # 11:00:00 - 10:52:25
+    assert "before the gate 11:00 UTC" in line, line
+
+
+def test_a_missing_push_is_said_so():
+    margin, line = R.push_margin(LINES[:2], DAY)
+    assert margin is None and "NOT FOUND" in line
+
+
+def test_forecasts_written_is_read_from_the_publish_line():
+    assert R.forecasts_written(LINES) == 20
+    assert R.forecasts_written(LINES[:1]) is None
+
+
+def test_the_run_is_selected_by_date_and_slot(tmp_path):
+    log = tmp_path / "workflow.log"
+    log.write_text("\n".join(LINES + [
+        "2026-12-17T14:00:05Z slot 14:00Z INFO tradinglab: catchup line",
+        "2026-12-16T10:52:25Z slot 10:40Z INFO tradinglab: yesterday",
+    ]) + "\n")
+    got = R.run_lines(log, DAY)
+    assert got == LINES
