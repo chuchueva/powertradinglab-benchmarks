@@ -285,6 +285,11 @@
     "final_day_of_month": 20,
     "score_from": "2026-09-17"
   },
+  "report": {
+    "smtp_host": "smtp-relay.brevo.com",
+    "smtp_port": 587,
+    "from": "PowerTradingLab <report@powertradinglab.org>"
+  },
   "portfolio": {
     "start_day": "2026-12-12",
     "end_day": "2029-12-31",

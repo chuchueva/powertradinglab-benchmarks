@@ -108,5 +108,11 @@ run uv run python -m src.site_push || rc=1
 # taken only on the daily run would leave the afternoon's measurements exposed.
 run uv run python -m src.backup || rc=1
 
+# The daily e-mail report, after everything it reports on (2026-12-18). Daily
+# runs only; a failure to send is counted like any other step.
+if [ "$MODE" = "daily" ]; then
+    run uv run python -m src.report || rc=1
+fi
+
 echo "$(stamp) === done, exit $rc ==="
 exit $rc

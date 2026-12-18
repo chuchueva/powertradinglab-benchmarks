@@ -307,6 +307,15 @@ def public_from() -> date | None:
     return date.fromisoformat(v) if v else None
 
 
+_REPORT = SETTINGS.get("report", {})
+
+
+def report_settings() -> dict:
+    """The daily e-mail report: SMTP host, port and sender (2026-12-18).
+    Login, key and recipient are in .env, never here."""
+    return dict(_REPORT)
+
+
 _PORTFOLIO = SETTINGS.get("portfolio", {})
 
 
