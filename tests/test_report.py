@@ -40,3 +40,27 @@ def test_the_run_is_selected_by_date_and_slot(tmp_path):
     ]) + "\n")
     got = R.run_lines(log, DAY)
     assert got == LINES
+
+
+def test_decisions_tell_full_partial_refused_and_missing(tmp_path):
+    """What was decided, not how many files were written: a refusal is a
+    published file too, so a file count says nothing about decisions."""
+    import src.config as cfg
+    csv = (
+        "zone,delivery_day,strategy,model,knownby_ts,ptu,ptu_buy,ptu_sell,ptu_zero,ptu_no_action,data_through,skip_reason,schema_version,methodology_version,source_file\n"
+        "NL,2026-12-21,trailing_bias,,x,96,0,0,0,96,x,input_incomplete:2026-12-19:DA,7,4,\n"
+        "RO,2026-12-21,trailing_bias,,x,96,2,2,0,92,x,hour_incomplete:2026-12-19:DA,7,4,\n"
+        "EE,2026-12-21,trailing_bias,,x,96,40,56,0,0,x,,7,4,\n"
+        "EE,2026-12-21,logistic_regression_sens,m,x,96,0,90,6,0,x,,7,4,\n"
+        "SI,2026-12-20,trailing_bias,,x,96,40,56,0,0,x,,7,4,\n")
+    (tmp_path / "forecasts-latest.csv").write_text(csv)
+    areas = cfg.SETTINGS["areas"]
+    cfg.SETTINGS["areas"] = ["NL", "RO", "EE", "SI"]
+    try:
+        d = R.decisions(tmp_path, date(2026, 12, 21))
+    finally:
+        cfg.SETTINGS["areas"] = areas
+    assert d["full"] == [("EE", "")]
+    assert d["refused"] == [("NL", "day-ahead 12-19")]
+    assert d["partial"] == [("RO", "4/96   day-ahead 12-19")]
+    assert d["missing"] == [("SI", "no forecast file for the day")]

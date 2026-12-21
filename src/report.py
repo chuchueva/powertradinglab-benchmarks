@@ -91,19 +91,96 @@ def forecasts_written(lines: list[str]) -> int | None:
     return None
 
 
+LEG_NAMES = {"DA": "day-ahead", "IM": "imbalance", "FX": "exchange rate"}
+
+
+def _reason(skip_reason) -> str:
+    """input_incomplete:2026-12-19:DA -> 'day-ahead 12-19'."""
+    if not isinstance(skip_reason, str) or not skip_reason:
+        return "signal not formed"
+    parts = skip_reason.split(":")
+    kind = parts[0]
+    if kind == "after_gate":
+        return "after the gate"
+    day = parts[1][5:] if len(parts) > 1 else ""
+    leg = LEG_NAMES.get(parts[2], parts[2]) if len(parts) > 2 else "input"
+    return f"{leg} {day}".strip()
+
+
+def classify(f: pd.DataFrame) -> str:
+    """One forecast row (one zone, one strategy): full, partial or refused."""
+    if int(f["ptu_no_action"]) == 0:
+        return "full"
+    if int(f["ptu_no_action"]) >= int(f["ptu"]):
+        return "refused"
+    return "partial"
+
+
+def decisions(v1: Path, delivery_day: date) -> dict:
+    """
+    The trailing-bias decision of every zone for `delivery_day`, read from
+    forecasts-latest.csv — what was decided, not how many files were written
+    (a refusal is published too). -> {"full", "partial", "refused", "missing"}
+    as lists of (zone, text).
+    """
+    out = {"full": [], "partial": [], "refused": [], "missing": []}
+    zones = list(cfg.SETTINGS["areas"])
+    path = v1 / "forecasts-latest.csv"
+    if not path.exists():
+        for z in zones:
+            out["missing"].append((z, "no forecasts-latest.csv"))
+        return out
+    f = pd.read_csv(path, keep_default_na=False)
+    if "strategy" not in f.columns:            # written before schema 7 tooling
+        f["strategy"] = "trailing_bias"
+    f = f[(f["strategy"] == "trailing_bias")
+          & (f["delivery_day"] == delivery_day.isoformat())]
+    for z in zones:
+        row = f[f["zone"] == z]
+        if row.empty:
+            out["missing"].append((z, "no forecast file for the day"))
+            continue
+        r = row.iloc[0]
+        kind = classify(r)
+        decided = int(r["ptu"]) - int(r["ptu_no_action"])
+        if kind == "full":
+            out["full"].append((z, ""))
+        elif kind == "partial":
+            out["partial"].append((z, f"{decided}/{int(r['ptu'])}   "
+                                      f"{_reason(r['skip_reason'])}"))
+        else:
+            out["refused"].append((z, _reason(r["skip_reason"])))
+    return out
+
+
+def decisions_section(d: dict, delivery_day: date) -> list[str]:
+    out = [f"Decisions for {delivery_day:%Y-%m-%d}: {len(d['full'])} full, "
+           f"{len(d['partial'])} partial, {len(d['refused'])} refused"
+           + (f", {len(d['missing'])} MISSING" if d["missing"] else "")]
+    for kind in ("missing", "refused", "partial"):
+        for zone, text in d[kind]:
+            out.append(f"  {kind:<8} {zone:<6} {text}")
+    return out
+
+
 def portfolio_section(v1: Path) -> list[str]:
     """The newest day of portfolio-daily.csv, zone = ALL."""
     path = v1 / "portfolio-daily.csv"
     if not path.exists():
         return ["Portfolio: no portfolio-daily.csv yet."]
-    d = pd.read_csv(path)
-    d = d[d["zone"] == "ALL"]
+    full = pd.read_csv(path)
+    d = full[full["zone"] == "ALL"]
     if d.empty:
         return ["Portfolio: no scored day yet."]
     last = d["delivery_day"].max()
     rows = d[d["delivery_day"] == last]
     zones = cfg.portfolio_zones()
-    out = [f"Portfolio, delivery day {last} (EUR per MW):"]
+    present = set(full.loc[full["delivery_day"] == last, "zone"])
+    missing = [z for z in zones if z not in present]
+    head = f"Portfolio, delivery day {last} (EUR per MW):"
+    if missing:
+        head = f"{head} missing: {', '.join(missing)}"
+    out = [head]
     for _, r in rows.iterrows():
         out.append(f"  {r['strategy']:<36} day {r['value']:>11.2f}   "
                    f"total {r['value_cumulative']:>11.2f}   "
@@ -121,15 +198,26 @@ def build(day: date) -> tuple[str, str]:
     # OK means what the run is for: every zone's decision published, and on
     # the site before the gate. Errors that a retry recovered do not change
     # that; they are counted in the subject and listed in the body.
+    # OK: the run did its job — every zone has its forecast file for tomorrow
+    # and the push beat the gate. Zones the SOURCE left without a decision do
+    # not make it a failure of ours, but the subject says how many.
     margin, push_line = push_margin(lines, day)
-    written = forecasts_written(lines)
-    n_zones = len(cfg.SETTINGS["areas"])
+    tomorrow = day + timedelta(days=1)
+    dec = decisions(OUT_DIR / "v1", tomorrow)
     if not lines:
         status = "NO RUN FOUND"
-    elif written == n_zones and margin is not None and margin > 0:
-        status = "OK"
+    elif dec["missing"] or margin is None or margin <= 0:
+        status = (f"CHECK: {len(dec['missing'])} zone(s) without a forecast "
+                  f"file, push {push_line[11:]}")
     else:
-        status = f"CHECK: {written} of {n_zones} forecasts, push {push_line[11:]}"
+        status = "OK"
+        gaps = []
+        if dec["refused"]:
+            gaps.append(f"{len(dec['refused'])} refused")
+        if dec["partial"]:
+            gaps.append(f"{len(dec['partial'])} partial")
+        if gaps:
+            status = f"OK, {', '.join(gaps)} (source)"
     if lines and errors:
         status = f"{status} ({len(errors)} error lines)"
     subject = f"PowerTradingLab {day:%Y-%m-%d}: {status}"
@@ -143,6 +231,8 @@ def build(day: date) -> tuple[str, str]:
                 body.append(_message(line))
     body.append("")
     body.append(push_line)
+    body.append("")
+    body.extend(decisions_section(dec, tomorrow))
     body.append("")
     body.extend(portfolio_section(OUT_DIR / "v1"))
 
