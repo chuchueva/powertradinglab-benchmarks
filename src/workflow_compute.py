@@ -837,9 +837,12 @@ def score_models(todo: pd.DataFrame, current_ts: pd.Timestamp, area: str,
 
     The decision is the model's own table as it stood at current_ts (as_of:
     issued before now, latest pass per PTU), exactly as score() reads the
-    trailing-bias forecast. The bid limits are applied here, at scoring:
-    filled_action() turns an unfilled bid into 0, and action_pnl() of 0 is 0.
-    The trailing-bias benchmark has no limits and is not touched.
+    trailing-bias forecast. The bid limits are applied here, at scoring, and
+    to the SENSITIVE variant only (action_sens): filled_action() turns an
+    unfilled bid into 0, and action_pnl() of 0 is 0. The always-trade variant
+    trades every quarter-hour by definition — no limits, filled_action equals
+    action (2026-12-21; until then the limits were applied to both, as in the
+    check scripts). The trailing-bias benchmark has no limits either.
 
     Every model table on disk for the zone is scored, whatever settings.json
     says today: a day decided by a model must still get its as-final pass after
@@ -867,8 +870,7 @@ def score_models(todo: pd.DataFrame, current_ts: pd.Timestamp, area: str,
         groups = j.groupby(["da_buy_limit", "da_sell_limit"], dropna=False)
         for (buy_limit, sell_limit), g in groups:
             g = g.copy()
-            g["filled_action"] = filled_action(g["action"], g["price_da"],
-                                               _limit(buy_limit), _limit(sell_limit))
+            g["filled_action"] = g["action"]       # always trades: no limits
             g["filled_action_sens"] = filled_action(g["action_sens"], g["price_da"],
                                                     _limit(buy_limit), _limit(sell_limit))
             parts.append(g)

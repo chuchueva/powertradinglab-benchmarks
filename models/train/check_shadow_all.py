@@ -89,7 +89,7 @@ for area in areas:
     y = shadow.merge(out, how="inner", on=["area", "delivery_ts"])
     buy_limit = meta.get("da_buy_limit")
     sell_limit = meta.get("da_sell_limit")
-    y["filled"] = filled_action(y["action"], y["price_da"], buy_limit, sell_limit)
+    y["filled"] = y["action"]          # always trades: limits apply to sens only
     y["filled_sens"] = filled_action(y["action_sens"], y["price_da"], buy_limit, sell_limit)
     y["pnl_lr"] = C.action_pnl(y["filled"], y["always_buy"], y["always_sell"])
     y["pnl_lr_sens"] = C.action_pnl(y["filled_sens"], y["always_buy"], y["always_sell"])

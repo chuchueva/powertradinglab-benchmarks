@@ -52,8 +52,9 @@ def filled_action(action, price_da, buy_limit: float | None = None,
 
     A limit of None means no limit on that side. What a filled action earned
     is still benchmarks_core.action_pnl — this only says what was filled.
-    The trailing-bias BENCHMARK bids without limits by definition; limits
-    belong to strategies (the Portfolio models).
+    The trailing-bias BENCHMARK bids without limits by definition, and so does
+    the always-trade variant of a model; limits belong to the sensitive
+    variant only (2026-12-21).
     """
     index = action.index if isinstance(action, pd.Series) else None
     a = pd.Series(action, dtype="Int8").reset_index(drop=True)
