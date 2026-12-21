@@ -83,8 +83,11 @@ def test_a_refusal_is_published_while_an_unformed_signal_is_not():
     and it is the second one they need to be told about.
     """
     ptus = pd.date_range("2026-08-05 22:00", periods=2, freq="15min", tz="UTC")
+    # Schema 6 explicitly: without the column the version falls back to
+    # settings.json, and schema 7 moved with_signal out of <quality>.
     base = {"delivery_ts": ptus, "knownby_ts": K1, "area": "NL",
-            "action": pd.array([None, None], dtype="Int8"), "data_through": K1}
+            "action": pd.array([None, None], dtype="Int8"), "data_through": K1,
+            "schema_version": 6, "methodology_version": 4}
 
     unformed = pd.DataFrame({**base, "skip_reason": [None, None]})
     assert P._skip_reason(unformed) is None
