@@ -502,6 +502,50 @@ def test_schema_6_score_renders_as_before_even_with_model_rows():
     assert "<totals " in xml and "<market" not in xml and "strategy=" not in xml, xml
 
 
+
+class _QuietLog:
+    def info(self, *a, **k):
+        pass
+
+    def error(self, *a, **k):
+        pass
+
+
+def test_an_ordinary_run_does_not_re_render_and_verify_does(tmp_path):
+    """
+    A published file is not rendered again by an ordinary run (2026-12-22):
+    even if the table now says something else, the file stays and nothing is
+    refused. --verify re-renders the archive and refuses the difference.
+    """
+    ptus = pd.date_range("2026-12-21 23:00", periods=2, freq="15min", tz="UTC")
+    k = pd.Timestamp("2026-12-21 10:44", tz="UTC")
+    frame = pd.DataFrame({
+        "delivery_ts": ptus, "knownby_ts": k, "area": "BE",
+        "action": pd.array([1, -1], dtype="Int8"), "data_through": k,
+        "schema_version": 7, "methodology_version": 4})
+    saved = (P.OUT_DIR, P.read_results, P.read_models)
+    P.OUT_DIR = tmp_path
+    P.read_models = lambda: pd.DataFrame()
+    try:
+        P.read_results = lambda kind: frame
+        first = P.publish("forecast", log=_QuietLog())
+        assert list(first["status"]) == ["written"]
+        path = tmp_path / first["path"].iloc[0].split(str(tmp_path) + "/")[-1]
+        before = path.read_bytes()
+
+        changed = frame.assign(action=pd.array([-1, -1], dtype="Int8"))
+        P.read_results = lambda kind: changed
+        ordinary = P.publish("forecast", log=_QuietLog())
+        assert len(ordinary) == 0, "an existing file is not rendered again"
+        assert path.read_bytes() == before
+
+        verified = P.publish("forecast", log=_QuietLog(), verify=True)
+        assert list(verified["status"]) == ["conflict"]
+        assert path.read_bytes() == before, "verify never overwrites"
+    finally:
+        P.OUT_DIR, P.read_results, P.read_models = saved
+
+
 if __name__ == "__main__":
     for name, fn in sorted(globals().items()):
         if name.startswith("test_") and callable(fn):

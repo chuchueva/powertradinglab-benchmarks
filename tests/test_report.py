@@ -64,3 +64,11 @@ def test_decisions_tell_full_partial_refused_and_missing(tmp_path):
     assert d["refused"] == [("NL", "day-ahead 12-19")]
     assert d["partial"] == [("RO", "4/96   day-ahead 12-19")]
     assert d["missing"] == [("SI", "no forecast file for the day")]
+
+
+def test_the_first_push_is_the_one_measured():
+    """The decisions go in the first push; the second carries the scores."""
+    lines = LINES + ["2026-12-17T10:55:40Z slot 10:40Z INFO tradinglab: "
+                     "site_push: pushed abc1234 — 2860 files in data/"]
+    margin, line = R.push_margin(lines, DAY)
+    assert "10:52:25" in line, line
