@@ -67,11 +67,14 @@ def _message(line: str) -> str:
 def push_margin(lines: list[str], day: date) -> tuple[float | None, str]:
     """-> (minutes before the gate or None, the line for the letter)."""
     gate = auction_gate(day + timedelta(days=1))
+    # The FIRST push of the run carries the decisions; from 2026-12-22 the
+    # daily run pushes a second time, with the scores, after the gate matters.
     pushed = None
     for line in lines:
         if "site_push: pushed" in line:
             pushed = datetime.strptime(line[:20], "%Y-%m-%dT%H:%M:%SZ")
             pushed = pushed.replace(tzinfo=timezone.utc)
+            break
     if pushed is None:
         return None, f"Site push: NOT FOUND in the log (gate {gate:%H:%M} UTC)."
     margin = (gate - pushed).total_seconds() / 60.0
