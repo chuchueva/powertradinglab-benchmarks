@@ -74,16 +74,31 @@ if [ "$MODE" = "daily" ] || [ "$MODE" = "catchup" ]; then
     run uv run python -m src.fx || rc=1
 fi
 
+# THE DECISION PATH (daily run only), first and on its own (2026-12-22):
+# decide, publish the forecast files, rebuild v1, status, push to the site.
+# Nothing that is not needed for tomorrow's decision stands between the
+# fetch and the push — scoring yesterday took 1.5-2.5 minutes of the 20
+# before the gate. A failure is counted and the chain goes on.
 if [ "$MODE" = "daily" ]; then
     run uv run python -m src.workflow_compute forecast || rc=1
+    run uv run python -m src.publish --kind forecast || rc=1
+    run uv run python -m src.summary || rc=1
+    run uv run python -m src.status || rc=1
+    run uv run python -m src.site_push || rc=1
 fi
 
+# Scoring, after the decision is out. Publishing renders whatever the tables
+# hold and skips what is already there, so it catches up by itself if a
+# previous day failed. The daily run writes new files only; the catch-up run
+# (14:00 UTC) also re-renders the whole archive and compares the bytes
+# (2026-12-22).
 if [ "$MODE" = "daily" ] || [ "$MODE" = "catchup" ]; then
     run uv run python -m src.workflow_compute score || rc=1
-    # Publishing renders whatever the tables hold and skips what is already
-    # there, so it catches up by itself if a previous day failed — no argument
-    # needed, and no harm in running it after a step that produced nothing.
-    run uv run python -m src.publish || rc=1
+    if [ "$MODE" = "catchup" ]; then
+        run uv run python -m src.publish --verify || rc=1
+    else
+        run uv run python -m src.publish --kind score || rc=1
+    fi
 fi
 
 # The reader's shape, rebuilt from the results table after the archive is
@@ -98,10 +113,10 @@ run uv run python -m src.summary || rc=1
 run uv run python -m src.status || rc=1
 
 # The public data, to the site repository: v1, status.xml and the archive files
-# v1 cites. BEFORE the backup (2026-12-18): the decision must reach the public
-# repository before the day-ahead gate, and on 16 and 17 December source
-# retries left only 7.5 minutes, of which the backup took about one. A failure
-# here does not stop the backup — `|| rc=1` records it and the script goes on.
+# v1 cites. On the daily run this is the SECOND push, with the scores; the
+# decisions went in the first. Before the backup (2026-12-18). A failure here
+# does not stop the backup — `|| rc=1` records it and the script goes on; a
+# push with nothing new commits nothing.
 run uv run python -m src.site_push || rc=1
 
 # Last, and after every kind of run — the store changes on polls too, so a copy

@@ -570,15 +570,25 @@ def read_results(kind: str) -> pd.DataFrame:
 
 
 def publish(kind: str, day_from: date | None = None, day_to: date | None = None,
-            force: bool = False, log=None) -> pd.DataFrame:
-    """Render every (area, delivery day, knownby_ts) group that has no file yet."""
+            force: bool = False, log=None, verify: bool = False) -> pd.DataFrame:
+    """
+    Render every (area, delivery day, knownby_ts) group that has no file yet.
+
+    A group whose file already exists is NOT rendered again (2026-12-22): every
+    pass is written once, under its own knownby_ts, and the archive is frozen.
+    Re-rendering the whole archive on every run cost a minute and a half on
+    the way to the day-ahead gate. The check that a re-render would still give
+    the same bytes — the mechanical half of "frozen" — runs with verify=True
+    (`--verify`), from the 14:00 UTC catch-up run. `force` re-renders too.
+    """
     log = log or setup_logging()
     df = read_results(kind)
     if df.empty:
         log.info("publish %s: nothing to do, no zone has a table yet", kind)
         return pd.DataFrame()
 
-    rows, counts = [], {"written": 0, "unchanged": 0, "empty": 0, "conflict": 0}
+    rows, counts = [], {"written": 0, "unchanged": 0, "empty": 0, "conflict": 0,
+                        "existing": 0}
     if kind == "forecast":
         models = read_models()
     else:
@@ -606,6 +616,10 @@ def publish(kind: str, day_from: date | None = None, day_to: date | None = None,
                 continue
 
             n = int(order.loc[(day, knownby)])
+            path = _path(kind, area, day, knownby)
+            if path.exists() and not verify and not force:
+                counts["existing"] += 1
+                continue
             if kind == "score":
                 g_models = None
                 if not models.empty:
@@ -624,7 +638,6 @@ def publish(kind: str, day_from: date | None = None, day_to: date | None = None,
                             & (models["knownby_ts"] == knownby))
                     g_models = models[mask]
                 doc = _forecast_doc(area, day, knownby, n, g, g_models)
-            path = _path(kind, area, day, knownby)
             try:
                 status = _write(path, _render(doc), force)
             except RuntimeError as e:
@@ -645,8 +658,10 @@ def publish(kind: str, day_from: date | None = None, day_to: date | None = None,
                          day.date(), n, rel(path))
 
     log.info("publish %s: %d written, %d already identical, %d skipped as empty,"
-             " %d refused", kind, counts["written"], counts["unchanged"],
-             counts["empty"], counts["conflict"])
+             " %d refused, %d existing not re-rendered%s", kind,
+             counts["written"], counts["unchanged"], counts["empty"],
+             counts["conflict"], counts["existing"],
+             " (verify)" if verify else "")
     if counts["conflict"]:
         log.error("publish %s: %d file(s) would have changed. Either the schema "
                   "or methodology version needs raising, or something is wrong; "
@@ -662,6 +677,8 @@ def main() -> None:
     p.add_argument("--to", dest="day_to", type=date.fromisoformat, default=None)
     p.add_argument("--force", action="store_true",
                    help="replace a published file whose content differs")
+    p.add_argument("--verify", action="store_true",
+                   help="re-render every published file and compare the bytes")
     a = p.parse_args()
 
     log = setup_logging()
@@ -669,7 +686,7 @@ def main() -> None:
     refused = 0
     try:
         for kind in kinds:
-            out = publish(kind, a.day_from, a.day_to, a.force, log)
+            out = publish(kind, a.day_from, a.day_to, a.force, log, a.verify)
             refused += int((out["status"] == "conflict").sum()) if len(out) else 0
     except Exception:
         # Through the LOGGER, not just stderr. An unhandled traceback goes to
