@@ -72,3 +72,48 @@ def test_the_first_push_is_the_one_measured():
                      "site_push: pushed abc1234 — 2860 files in data/"]
     margin, line = R.push_margin(lines, DAY)
     assert "10:52:25" in line, line
+
+
+def test_sending_is_retried_and_the_last_failure_raises(monkeypatch):
+    """A failed send is retried; the third failure is logged and raised."""
+    import socket
+    calls = []
+
+    def failing_send(subject, body):
+        calls.append(1)
+        if len(calls) < 3:
+            raise socket.gaierror(-5, "No address associated with hostname")
+
+    monkeypatch.setattr(R, "send", failing_send)
+    monkeypatch.setattr(R, "build", lambda day: ("s", "b"))
+    monkeypatch.setattr(R.time, "sleep", lambda s: None)
+    monkeypatch.setattr(R, "setup_logging", lambda: _Log())
+    monkeypatch.setattr("sys.argv", ["report"])
+    R.main()
+    assert len(calls) == 3, "succeeded on the third attempt"
+
+    calls.clear()
+
+    def always_failing(subject, body):
+        calls.append(1)
+        raise socket.gaierror(-5, "No address associated with hostname")
+
+    monkeypatch.setattr(R, "send", always_failing)
+    try:
+        R.main()
+    except OSError:
+        pass
+    else:
+        raise AssertionError("the last failure must raise")
+    assert len(calls) == 3
+
+
+class _Log:
+    def info(self, *a, **k):
+        pass
+
+    def warning(self, *a, **k):
+        pass
+
+    def error(self, *a, **k):
+        pass

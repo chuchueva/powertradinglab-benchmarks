@@ -25,6 +25,7 @@ Run (from repo root, after the daily run; scripts/run.sh does it):
 import argparse
 import os
 import smtplib
+import time
 from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from pathlib import Path
@@ -38,6 +39,8 @@ from src.publish import OUT_DIR
 from src.workflow import ROOT, setup_logging
 
 MAX_LINES = 15          # per section of errors / warnings
+SEND_ATTEMPTS = 3       # a DNS or connection failure is often gone a minute later
+SEND_DELAY_S = 60
 KEY_LINES = ("publish forecast:", "publish score:", "summary:",
              "site_push:", "backup:")
 
@@ -284,8 +287,22 @@ def main() -> None:
         print()
         print(body)
         return
-    send(subject, body)
-    log.info("report: sent '%s'", subject)
+    # Three attempts a minute apart (2026-12-23: a DNS failure at 10:54 UTC
+    # lost the day's letter). Every failure goes through the logger, so it is
+    # in workflow.log and not only in the run's stdout.
+    for attempt in range(1, SEND_ATTEMPTS + 1):
+        try:
+            send(subject, body)
+        except (OSError, smtplib.SMTPException) as e:
+            if attempt == SEND_ATTEMPTS:
+                log.error("report: NOT sent after %d attempts: %s", attempt, e)
+                raise
+            log.warning("report: attempt %d of %d failed (%s), retrying in %d s",
+                        attempt, SEND_ATTEMPTS, e, SEND_DELAY_S)
+            time.sleep(SEND_DELAY_S)
+            continue
+        log.info("report: sent '%s' (attempt %d)", subject, attempt)
+        return
 
 
 if __name__ == "__main__":
