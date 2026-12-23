@@ -349,6 +349,30 @@ def portfolio_zones() -> list[str]:
     return zones
 
 
+def portfolio_groups() -> dict[str, list[str]]:
+    """
+    The two fixed groups of the Portfolio zones, {name: [zones]} (2026-12-23).
+    Every Portfolio zone is in exactly one group; the name is what the
+    Portfolio files carry as `zone` for the group's sum.
+    """
+    groups = {str(k): list(v) for k, v in _PORTFOLIO.get("groups", {}).items()}
+    zones = portfolio_zones()
+    seen = []
+    for name, members in groups.items():
+        if name == "ALL" or name in zones:
+            raise ValueError(f"portfolio.groups: {name!r} is not a usable group name")
+        for z in members:
+            if z not in zones:
+                raise ValueError(f"portfolio.groups.{name}: {z} is not a Portfolio zone")
+            if z in seen:
+                raise ValueError(f"portfolio.groups: {z} is in more than one group")
+            seen.append(z)
+    if groups and sorted(seen) != sorted(zones):
+        missing = [z for z in zones if z not in seen]
+        raise ValueError(f"portfolio.groups: zones in no group: {missing}")
+    return groups
+
+
 def publication_parameters(day: date | None = None) -> dict:
     """Everything in settings that can move a published number, in one dict —
     for the header of every published file. Extend this when a new setting

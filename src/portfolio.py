@@ -43,8 +43,9 @@ MONTHLY_COLS = ["month", "zone", "strategy", "model", "status",
 
 DAILY_COLUMNS = {
     "delivery_day": "The delivery day in the zone's own market time, ISO date.",
-    "zone": "Bidding zone code, or ALL: the sum over the Portfolio zones "
-            "scored that day.",
+    "zone": "Bidding zone code; or ALL: the sum over the Portfolio zones "
+            "scored that day; or a group name (extractable, repeatable): the "
+            "sum over the zones of that group.",
     "strategy": "trailing_bias, logistic_regression_always_trades or "
                 "logistic_regression_sens.",
     "model": "The model that issued the decisions; empty for trailing_bias "
@@ -63,6 +64,9 @@ DAILY_COLUMNS = {
 }
 MONTHLY_COLUMNS = {
     "month": "Calendar month of the delivery days, YYYY-MM.",
+    "zone": "Bidding zone code; or ALL, or a group name (extractable, "
+            "repeatable): the sum over all Portfolio zones or over the zones "
+            "of the group.",
     "status": "final once every day of the month has its as-final pass; "
               "open while the month is running.",
     "days_in_month": "Calendar days in the month.",
@@ -141,14 +145,15 @@ def _model_rows(zones: list, start, end, tb: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
-def _all_rows(z: pd.DataFrame) -> pd.DataFrame:
-    """zone = ALL: per delivery day and strategy, the sum over the zones."""
+def _all_rows(z: pd.DataFrame, name: str = "ALL") -> pd.DataFrame:
+    """zone = `name`: per delivery day and strategy, the sum over the zones of
+    `z` — all Portfolio zones for ALL, one group's zones for a group row."""
     out = []
     for (day, strategy), g in z.groupby(["delivery_day", "strategy"]):
         all_final = bool((g["pass"] == "as-final").all())
         out.append({
             "delivery_day": day,
-            "zone": "ALL",
+            "zone": name,
             "strategy": strategy,
             "model": "",
             "value": g["value"].sum(min_count=1),
@@ -174,8 +179,12 @@ def daily(rows: pd.DataFrame) -> pd.DataFrame:
     if z.empty:
         return pd.DataFrame(columns=DAILY_COLS)
     z["zones"] = 1
-    a = _all_rows(z)
-    d = pd.concat([z, a], ignore_index=True)
+    sums = [_all_rows(z)]
+    for name, members in cfg.portfolio_groups().items():
+        part = z[z["zone"].isin(members)]
+        if not part.empty:
+            sums.append(_all_rows(part, name))
+    d = pd.concat([z] + sums, ignore_index=True)
 
     d = d.sort_values(["zone", "strategy", "delivery_day"]).reset_index(drop=True)
     filled = d["value"].fillna(0.0)
@@ -194,7 +203,7 @@ def monthly(d: pd.DataFrame) -> pd.DataFrame:
     for (month, zone, strategy), g in r.groupby(["month", "zone", "strategy"]):
         g = g.sort_values("delivery_day")
         all_final = bool((g["pass"] == "as-final").all())
-        if zone == "ALL":
+        if zone == "ALL" or zone in cfg.portfolio_groups():
             zones = int(g["zones"].max())
         else:
             zones = 1
