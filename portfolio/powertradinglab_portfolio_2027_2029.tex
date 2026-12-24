@@ -1,0 +1,362 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=2.4cm]{geometry}
+\usepackage{booktabs}          	% clean tables
+\usepackage{graphicx}
+\graphicspath{{figures/}{logo/pdf/}{./}}   	% \include graphics takes a bare file name
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\IfFileExists{eurosym.sty}
+  {\usepackage[official]{eurosym}}
+  {\usepackage{textcomp}\providecommand{\euro}{\texteuro}}
+\DeclareUnicodeCharacter{20AC}{\euro{}}
+
+% ---- PowerTradingLab brand palette ----
+\definecolor{tlaccent}{HTML}{157A7F}   	% teal   - section headings, rules
+\definecolor{tlink}{HTML}{0E2A33}      	% ink    - subsection headings, body accents
+\definecolor{tlamber}{HTML}{E39B2F}    	% amber  - second accent, sparingly
+\definecolor{tlgrey}{HTML}{6B7780}     	% muted grey - metadata, header/footer
+\definecolor{tlrule}{HTML}{D8DEE0}     	% hairlines
+
+%------------------------------ key question ----------------------------------
+\newcommand{\keyquestion}[1]{%
+  \par\vspace{1.2em}\noindent
+  \setlength{\fboxsep}{0pt}%
+  \colorbox{tlaccent!10}{%
+    {\color{tlaccent}\rule[-0.9em]{2pt}{3.2em}}\hspace{0.8em}%
+    \begin{minipage}[c]{\dimexpr\linewidth-2pt-1.6em\relax}
+      \vspace{0.6em}
+      \color{tlink}\fontsize{12.2}{15}\selectfont\bfseries #1
+      \vspace{0.6em}
+    \end{minipage}\hspace{0.8em}}%
+  \par\vspace{1.2em}\noindent}
+
+%------------------------------ headings --------------------------------------
+\titleformat{\section}
+  {\color{tlaccent}\large\bfseries}{\thesection}{0.7em}{}
+\titleformat{\subsection}
+  {\color{tlaccent}\bfseries}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}
+  {\color{tlaccent}\bfseries}{\thesubsubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.6em}
+
+%------------------------------ header/footer ---------------------------------
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\color{tlrule}\hrule height \headrulewidth}
+\renewcommand{\footrulewidth}{0pt}
+\fancyhead[L]{\raisebox{-2.2pt}{\includegraphics[height=9pt]{ptl-compact-light.pdf}}}
+\fancyhead[R]{\small\color{tlgrey}European Short-Term Power Trading Benchmarks}
+\fancyfoot[C]{\small\color{tlgrey}\thepage}
+
+%------------------------------ siunitx ---------------------------------------
+\newcommand{\IM}[1]{\ensuremath{\mathrm{IM}_{\mathrm{#1}}}}
+
+%------------------------------ metadata --------------------------------------
+\newcommand{\reportversion}{v0.1 (draft)}
+\newcommand{\snapshotdate}{\today}
+
+%==============================================================================
+\begin{document}
+
+%------------------------------ title block -----------------------------------
+\begin{titlepage}
+\thispagestyle{empty}
+\raggedright
+\vspace*{2cm}
+\includegraphics[width=0.68\linewidth]{ptl-full-light.pdf}\par
+\vspace{0.7cm}
+{\color{tlgrey}\Large European Short-Term Power Trading Benchmarks\par}
+\vspace{1.4cm}
+{\huge\bfseries PowerTradingLab Portfolio 2027--2029:\\ Rules and Hypotheses\\[0.2em]}
+\vspace{2cm}
+{\color{tlaccent}\rule{\linewidth}{0.6pt}}\par
+\vspace{0.4cm}
+{\color{tlgrey}
+Author: Irina Chuchueva, Independent Power Quantitative Researcher \& Developer\\[0.2em]
+Contact: chuchueva@gmail.com\\[0.2em]
+Price Data: ENTSO-E Transparency Platform; FX: European Central Bank\\[0.2em]
+Date: 24 December 2026, Version: 1\\[0.2em]
+Web: \url{https://powertradinglab.org}\\[0.2em]
+DOI: \url{https://doi.org/10.5281/zenodo.25597630}\\}
+\vspace{0.4cm}
+{\color{tlaccent}\rule{\linewidth}{0.6pt}}\par
+
+\vfill
+{\small\color{tlgrey}
+This document does not constitute trading advice.\par}
+\end{titlepage}
+
+\section*{At a glance} \addcontentsline{toc}{section}{At a glance}
+
+This document sets out the goals and rules of the PowerTradingLab Portfolio 2027--2029 project. After publication of the report ``A Retrospective Look at 2020--2026 Short-Term Power Trading Opportunities in Europe'' \cite{Chuchueva2026} I asked myself a question: \textbf{Where in Europe would I trade to maximise profit if I had a choice?} To answer the question, I organise this project: develop a service which paper-trades short-term power in ten European bidding zones from 2027 to 2029 and publish its results openly. I~set two goals for the project: 
+\begin{enumerate}
+\item to deliver a paper profit;
+\item to test two hypotheses on a large trading dataset. 
+\end{enumerate}
+I selected ten bidding zones: RO (Romania), CH (Switzerland), EE (Estonia), DE\_LU (Germany--Luxembourg), HR (Croatia), LV (Latvia), SI (Slovenia), SE1 (Sweden, northern zone), FI (Finland) and BE (Belgium). For each zone I develop several trading strategies utilising the following models: a) logistic regression, b) neural network and c) advanced actor-critic. Each strategy operates independently: it opens a position in the day-ahead (DA) market and closes it in the imbalance (IM) market, trading 1\,MW in each 15-minute interval. The trading decision run starts 20 minutes before the DA gate closure. If a source is late, the service retries every 5 minutes, and no attempt starts later than 5 minutes before the gate. I evaluate the paper profit twice: (i) the day after delivery, when both DA and IM prices are available, and (ii) on the 20th of the month after the delivery month, with final DA and IM prices. The project uses the ENTSO-E data feed as the only source of DA or IM prices.
+
+I selected the zones on the basis of market data only and did not check whether speculative DA versus IM trading is permitted by the regulatory framework of each zone. Market rules change, and over three years the regulatory picture may change substantially. The result of the project is my public paper profit record in short-term power trading and an extensive dataset for further analysis. I plan to write and present a scientific paper after the project ends.
+
+\newpage
+\tableofcontents
+
+\vspace{1em}
+
+\section*{Who this document is for, and how to read it}
+
+This document describes the PowerTradingLab Portfolio 20227--2029 project: its goals, timeline, rules, and the hypotheses I test in ten bidding zones of the European power market. It is written for traders, portfolio managers, algorithmic trading developers and researchers. I publish the document on zenodo.org and keep its versioned .tex source, together with the code of the hypothesis tests, in the folder \texttt{portfolio} of the public repository \url{https://github.com/chuchueva/powertradinglab-benchmarks}. Please refer to the latest version.
+
+\newpage
+\section{Purpose and design}\label{sec:purpose}
+
+My work on the Trading Opportunities report\footnote{I will update the report in early 2027 with final 2026 prices.} led me to an observation about how bidding zones differ. In some zones, such as IT and ES, speculative short-term trading is practically unrealistic: the DA price too often sits between the two IM prices, and every DA versus IM trade is a potential loss \cite{Chuchueva2026}. The bidding zones differences raised a new question:
+
+\keyquestion{Where in Europe would I trade to maximise profit if I had a choice?}
+
+To answer it, I returned to my analysis of trading opportunities and looked for the most promising zones in Europe for short-term trading. Then I chose ten zones for a paper trading experiment on my PowerTradingLab platform.
+
+The analysis rests on two key benchmarks that PowerTradingLab publishes daily:
+\begin{enumerate}
+\item The \textbf{Extractable Value} is the ``speculative fat'': it shows how much a market holds. Imagine a trader with a crystal ball who knows both DA and IM prices in advance. For every 15-minute interval this trader buys or sells 1\,MW at DA and closes the position at the IM price. The profit of such a trader is the Extractable Value.
+\item The \textbf{Trailing Bias Value} is the profit of the simplest trading strategy and shows how much of the market fat is repeatable. Imagine a trader with no model, only a habit. For each hour of the day the trader looks at the previous three days, sees whether buying or selling at DA paid better in that hour, and follows the same pattern when bidding for tomorrow. The profit of such a trader is the Trailing Bias Value.
+\end{enumerate}
+
+The ten selected zones fall into two groups:
+\begin{enumerate}
+\item the extractable zones, where the Extractable Value is the highest;
+\item the repeatable zones, where the Trailing Bias Value is the highest.
+\end{enumerate}
+Before selecting the zones, I ran a shadow test of the reliability of the ENTSO-E data feed and considered only zones with regular price publication.
+
+The project has two goals:
+\begin{enumerate}
+\item to generate a paper profit that serves as my public portfolio reference;
+\item to test the two hypotheses formulated below, one for a group of zones, Section~\ref{sec:hypotheses}.
+\end{enumerate}
+
+\subsection{Paper trading}
+
+The PowerTradingLab Portfolio 2027--2029 project performs no real trades: it paper-trades DA versus IM in the selected bidding zones. For each 15-minute interval, every strategy publishes one of four actions in an XML file:
+\begin{enumerate}
+\item $+1$: the strategy buys at DA and later sells at IM;
+\item $-1$: the strategy sells at DA and later buys at IM;
+\item $0$: no trading action for the interval; only the sensitive variants of the models issue it;
+\item NA (\textit{not available}): there is not enough data for a decision, because of data gaps or a model inconsistency. In the XML file an NA interval carries no \texttt{action} attribute.
+\end{enumerate}
+
+I push each decision to the public site repository before the DA gate closure (10:00 UTC in summer, 11:00 UTC in winter) and never correct it afterwards. Decisions affected by errors in the code remain in the results as well. The decision is made daily for the next day, which matches a realistic trading workflow, and is scored twice after delivery. All numbers are published at \url{https://powertradinglab.org/portfolio}.
+
+\subsection{Paper profit calculation}
+
+I calculate the paper profit twice:
+\begin{enumerate}
+\item in the daily run on the day after delivery, when the first DA and IM prices are available in the data feed;
+\item on the 20th of the month following the delivery month, when I consider the DA and IM prices final.
+\end{enumerate}
+
+For each 15-minute interval $t$, a strategy takes an action $a_t \in \{+1, -1, 0\}$; intervals with NA are excluded. The paper profit of the interval, for 1\,MW, is
+\[
+  \pi_t = a_t \left( p^{\mathrm{IM}}_t - p^{\mathrm{DA}}_t \right) \cdot 0.25,
+\]
+where $p^{\mathrm{DA}}_t$ and $p^{\mathrm{IM}}_t$ are the DA and IM prices in \euro/MWh, and $0.25$ is the duration of the interval in hours. A buy at DA ($a_t = +1$) earns when the IM price is above the DA price; a sell ($a_t = -1$) earns when it is below. The paper profit includes no DA fee. All selected zones currently have a single IM price.
+
+The Extractable Value of the same interval is the profit of a trader who always picks the right side:
+\[
+  \mathrm{EV}_t = \left| p^{\mathrm{IM}}_t - p^{\mathrm{DA}}_t \right| \cdot 0.25 .
+\]
+The profit of a strategy over a period is the sum of $\pi_t$ over all intervals of that period.
+
+\subsection{Timeline}
+
+The Portfolio project runs from 1 January 2027 to 31 December 2029, three full years. After the project ends, the results remain in the public GitHub repository \url{https://github.com/chuchueva/powertradinglab-site}, folder \texttt{data/}, and the code in \url{https://github.com/chuchueva/powertradinglab-benchmarks}. In addition, I plan to publish the strategy outputs on Kaggle as a dataset for further analysis of trading opportunities. The Kaggle dataset will contain only the trading actions ($+1$, $-1$, $0$, NA) produced by my models, together with a script that computes the profit from ENTSO-E prices.
+
+\section{Portfolio zones}
+
+\subsection{Exctractable group}
+The group contains RO, CH, EE, DE\_LU and HR.
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{RO (Romania).} The zone has had a single IM price since July 2026. The IM price is published in Romanian lei, and I convert it to euros at the European Central Bank rate. RO remains the Extractable Value champion.
+  \item \textbf{CH (Switzerland).} The zone moved to a single IM price in 2026, and its Extractable Value has noticeably increased since then. I trained the logistic regression model on 2026 only, the single-IM-price period, which makes CH the experimental zone of the portfolio.
+  \item \textbf{EE (Estonia).} The IM price is in euros. The zone is among the leaders on both measures, the Extractable and Trailing Bias Values.
+  \item \textbf{DE\_LU (Germany--Luxembourg).} DE\_LU is the largest zone and one of the fattest in Europe. Despite its size and the highest intraday liquidity, the zone remains fairly predictable, with high Trailing Bias Values.
+  \item \textbf{HR (Croatia).} The IM price was in Croatian kuna until the end of 2022; now it is in euros and arrives almost in real time. HR is one of the few zones where the Extractable Value in 2026 is significantly higher than in 2022--2025.
+\end{itemize}
+
+\subsection{Repeatable group}
+The group contains LV, SI, SE1, FI and BE.
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{LV (Latvia).} The IM price is in euros. The zone is high on both measures, the Extractable and Trailing Bias Values, and I placed it in the repeatable group, where it ranks higher. Because of weekend gaps in the IM data, LV passed the ENTSO-E feed reliability test only at the third attempt.
+  \item \textbf{SI (Slovenia).} The IM price is in euros. SI publishes preliminary IM prices and revises them heavily within the day; the revisions arrive before the morning decision, so the model never sees preliminary values.
+  \item \textbf{SE1 (Sweden, northern zone).} The Nordic single IM price has had a 15-minute step since 31 October 2021, and IM prices arrive almost in real time.
+  \item \textbf{FI (Finland).} The IM price is in euros, and together with SE1 the zone represents the Nordic region in the portfolio. Its Extractable Value is moderate, and its Trailing Bias Value is average but stable. Both FI and SE1 had almost no IM price spikes in 2025--2026.
+  \item \textbf{BE (Belgium).} BE has a moderate Trailing Bias Value, but it is the westernmost zone of the portfolio with a single IM price where speculative trading is still possible; further west it is no longer practically feasible. I trained the logistic regression model from 1 October 2025, when the DA market moved to a 15-minute step. BE won its place in the portfolio over AT, HU and NO5 as the most geographically diverse choice.
+\end{itemize}
+
+\section{Strategies}
+
+\subsection{Trailing Bias}
+
+The Trailing Bias Value has been published as a benchmark since the start of the PowerTradingLab Benchmarks project on 17 September 2026, and in the Portfolio it serves as the benchmark for all other strategies. Today it is calculated daily for 20 bidding zones of the European power market. The rule is described in Section~\ref{sec:purpose}. The decision is made per hour and applied to all four 15-minute intervals of that hour. The strategy is published as strategy \texttt{trailing\_bias} in the XML files and as paper profit column \texttt{trailing\_bias\_value} in the CSV files.
+
+\subsection{Logistic regression: always-trade and sensitive variants}
+
+The logistic regression model uses the same three-day window as Trailing Bias. I train it with the script \url{https://github.com/chuchueva/powertradinglab-benchmarks/blob/main/models/train/train_logreg.py} with a fixed seed, so the training is reproducible.
+
+The model output lies in the interval $[0, 1]$, and I use it in two strategy variants:
+\begin{enumerate}
+\item \textit{Always trade}, strategy name is \texttt{logistic\_regression\_always\_trades} in the XML forecast files and the paper profit column \texttt{logistic\_regression\_always\_trades\_value} in the CSV files. For the strategy, a model output above 0.5 means buy at DA, an output below 0.5 means sell at DA. This variant trades every interval and has no price limits.
+\item \textit{Sensitive trade}, strategy name is \texttt{logistic\_regression\_sens} in the XML forecast files and the paper profit column \texttt{logistic\_regression\_sens\_value} in the CSV files. In this variant, an additional threshold, the sensitivity $s$, acts as an arbiter. The strategy buys if the output is above $0.5 + s$ and sells if it is below $0.5 - s$; an output within $0.5 \pm s$ leads to no trade, because the model is not confident enough. The sensitivity ranges from 0.02 to 0.07 across zones. In addition, this variant applies DA price limits:
+\begin{itemize}
+  \item the strategy buys only if the DA price is at or below the DA buy limit;
+  \item the strategy sells only if the DA price is at or above the DA sell limit.
+\end{itemize}
+\end{enumerate}
+The parameters of each zone are listed in the Appendix.
+
+I developed a logistic regression model for each of the ten bidding zones. Each model is stored in its own folder in \url{https://github.com/chuchueva/powertradinglab-benchmarks/tree/main/models/_model_storage}: \texttt{coefficients.json} holds the model coefficients, and \texttt{meta.json} holds the training details. During paper trading, the code computes the decision directly from the coefficients, without a saved scikit-learn object, for transparency.
+
+The models are trained mainly on 2025--2026 data. I plan to retrain them every 6-12 months and to publish the new parameters in the same folder structure under a new version.
+
+\subsection{Neural network: always-trade and sensitive variants}
+I plan to develop the model in mid-2027 and will describe it in a future version of this document.
+
+\subsection{Advanced actor-critic: always-trade and sensitive variants}
+I plan to develop the model in first half of 2028 and will describe it in a future version of this document.
+
+\section{Hypotheses}\label{sec:hypotheses}
+
+I selected the two groups of zones to test two hypotheses. Both compare strategies performance of increasing complexity within each zone:
+\begin{enumerate}[label=(\arabic*), leftmargin=*]
+  \item Trailing Bias, a fixed rule with no fitted parameters;
+  \item logistic regression that trades every quarter-hour;
+  \item logistic regression with a sensitivity threshold, which skips quarter-hours where the model is not confident;
+  \item[(4*)] neural network that trades every quarter-hour;
+  \item[(5*)] neural network with a sensitivity threshold, which skips quarter-hours where the model is not confident;
+  \item[(6*)] advanced actor-critic that trades every quarter-hour;
+  \item[(7*)] advanced actor-critic with a sensitivity threshold, which skips quarter-hours where the model is not confident.
+\end{enumerate}
+\noindent * I plan to develop these strategies during the project.
+
+I test both hypotheses zone by zone.
+
+\subsection{Hypothesis 1: extractable zones}
+Algorithms for the extractable zones become more profitable as more complex mathematical models are applied to the decision. In the \textit{fat} zones it is worth investing in complex mathematical models for speculative short-term power trading.
+
+The reasoning is as follows. A high Extractable Value means large and frequent gaps between the DA and IM prices. Trailing Bias follows only the sign of the recent gap. A model that also uses the price level, the time of day and the size of recent gaps can find more of these opportunities and avoid more of the losing ones. If the hypothesis holds, extractable zones justify investment in more complex models for short-term trading.
+
+\subsection{Hypothesis 2: repeatable zones}
+Algorithms for the repeatable zones do not gain visible profit from more complex mathematical models. In other words, in such zones the Trailing Bias strategy already picks up most of what can be picked up.
+
+The reasoning is as follows. In these zones the sign of the gap between the DA and IM prices is persistent, so the three-day trailing rule already takes most of what can be taken. What remains is close to noise, and a more complex model can only add a small gain or lose part of the profit to overfitting. If the hypothesis holds, a simple rule is sufficient in such zones, and the cost of a complex model does not pay off.
+
+\subsection{Evaluation criteria}
+
+I evaluate each model by its gain over Trailing Bias, normalised by the Extractable Value of the same zone:
+\[
+  G_{m} = \frac{\sum P_{m} - \sum P_{\mathrm{TB}}}{\sum \mathrm{EV}},
+\]
+where $P_{m}$ is the profit of model $m$, $P_{\mathrm{TB}}$ is the profit of Trailing Bias and $\mathrm{EV}$ is the Extractable Value. The sums run over the common set of quarter-hours from 1 January 2027 to 31 December 2029 in which every compared strategy has a decision ($+1$, $-1$ or $0$; NA excluded). For the neural network and the actor-critic models the common set starts when the model goes live. All components use the final DA and IM prices published on the 20th of the month after the delivery month. For the tests below, I sum the profits and the Extractable Value by delivery day.
+
+I use two tests.
+\begin{enumerate}[label=\Alph*., leftmargin=*]
+  \item Following Hagemann and Weber~\cite{HagemannWeber2013}, I regress the daily profit difference $d_t = P_{m,t} - P_{\mathrm{TB},t}$ on a constant. The estimated constant is the mean daily gain. I compute its standard error with the Newey--West procedure, which accounts for the dependence between neighbouring days, and report the one-sided and two-sided $p$-values.
+  \item To check that the gain is not driven by a few extreme days, I resample days in one-week blocks (moving block bootstrap, 10\,000 repetitions) and build a 95\,\% confidence interval for $G_m$.
+\end{enumerate}
+I take decisions only on at least 70 days (ten one-week blocks) of data.
+
+\begin{itemize}[leftmargin=*]
+   \item \textbf{Hypothesis 1} holds in a zone if the lower bound of the interval for $G_m$ is above zero for every model compared with Trailing Bias. The hypothesis holds for the entire speculative group if it holds in at least 3 of 5 zones.
+  \item \textbf{Hypothesis 2} is exploratory. I do not set a threshold for a ``small'' gain in advance: I have no basis for it before the forward test, and I do not want to derive it from the training data, because that would be a backtest. For each zone of the repeatable group I will publish $G_m$ with its interval and the two-sided $p$-value of test A, and draw the conclusion at the end of the test.
+\end{itemize}
+
+\section{Exceptions}
+
+\subsection{What if the ENTSO-E feed of a zone is no longer available?}
+
+If a zone is no longer available in the ENTSO-E feed, its trades up to that point remain in the repository, the zone is excluded from further trading, and its results are frozen. Depending on the number of trading decisions made, the zone may still be included in the hypothesis tests.
+
+\subsection{Will an excluded zone be replaced?}
+
+No, I do not plan to add new zones to the project.
+
+\begin{thebibliography}{9}
+
+\bibitem{Chuchueva2026}
+I.~Chuchueva.
+\newblock A Retrospective Look at 2020--2026 Short-Term Power Trading Opportunities in Europe.
+\newblock PowerTradingLab report, 3 October 2026.
+\newblock \url{https://doi.org/10.5281/zenodo.23119532}
+
+\bibitem{HagemannWeber2013}
+S.~Hagemann and C.~Weber.
+\newblock An Empirical Analysis of Liquidity and its Determinants in the German Intraday Market for Electricity.
+\newblock EWL Working Paper No.~17/13, Chair for Management Science and Energy Economics, University of Duisburg-Essen, Essen, 2013.
+\newblock \url{https://hdl.handle.net/10419/103296}
+
+\end{thebibliography}
+
+\newpage
+\section{Appendix}
+
+\subsection{Zone parameters}
+
+Table~\ref{tab:zones} lists the logistic regression models that start the paper trading on 1 January 2027. Each model folder in \texttt{models/\_model\_storage/} holds \texttt{coefficients.json} and \texttt{meta.json} with the training period, sensitivity and price limits; the DA price limits are listed in this table only.
+
+\begin{table}[h]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\caption{Logistic regression models of the portfolio zones}
+\label{tab:zones}
+\begin{tabular}{lllcccc}
+\toprule
+Zone & Group & Training period & Stake cap, & Sensitivity & DA buy limit, & DA sell limit, \\
+     &       &                 & percentile &             & \euro/MWh     & \euro/MWh \\
+\midrule
+RO     & extractable & 2025-01-01 -- 2026-11-30 & 99   & 0.04 & 500  & 0    \\
+CH     & extractable & 2026-01-01 -- 2026-11-19 & 99   & 0.03 & 500  & $-$500 \\
+EE     & extractable & 2025-01-01 -- 2026-11-19 & 99   & 0.03 & 1000 & $-$300 \\
+DE\_LU & extractable & 2025-01-01 -- 2026-11-30 & none & 0.03 & 500  & $-$20  \\
+HR     & extractable & 2025-01-01 -- 2026-11-30 & 99   & 0.03 & 400  & $-$20  \\
+LV     & repeatable  & 2025-01-01 -- 2026-11-30 & 99   & 0.04 & 400  & 0    \\
+SI     & repeatable  & 2025-01-01 -- 2026-11-19 & 99   & 0.04 & 500  & $-$50  \\
+SE1    & repeatable  & 2025-01-01 -- 2026-11-19 & 99   & 0.07 & 300  & $-$100 \\
+FI     & repeatable  & 2025-01-01 -- 2026-11-19 & 99   & 0.02 & 500  & $-$200 \\
+BE     & repeatable  & 2025-10-01 -- 2026-11-30 & 99   & 0.02 & 400  & 0    \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Access to the files}
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Where.} I publish every file in the public repository \\\url{https://github.com/chuchueva/powertradinglab-site}, folder \texttt{data/},
+    and on the website at \url{https://powertradinglab.org/portfolio}. No account and no key are needed.
+  \item \textbf{When.} The decision run starts 20 minutes before the DA gate closure (10:00 UTC in summer, 11:00 UTC in winter) and pushes the decision files to the repository before the gate. The score of a delivery day appears in the daily run on the day after delivery (\texttt{as-known}) and once more after the 20th of the following month, when IM prices are final (\texttt{as-final}).
+  \item \textbf{Decision and score records.} One XML file per zone, delivery day and pass:\\
+    \texttt{data/<zone>/<YYYY>/<MM>/forecast\_<ZONE>\_<day>\_<knownby>.xml} and\\
+    \texttt{score\_<ZONE>\_<day>\_<knownby>.xml}, where \texttt{knownby} is the UTC instant of the computation. I never rewrite a published file: a new pass is a new file beside the old one.
+  \item \textbf{Tables for programs.} \texttt{data/v1/} holds CSV files per zone (\texttt{<ZONE>\_forecasts.csv},\\\texttt{<ZONE>\_scores.csv}, monthly
+    and last-90-day versions) and the portfolio files\\\texttt{portfolio-daily.csv} and \texttt{portfolio-monthly.csv}. I rebuild them after every run from the same results as the XML files; every row names its XML file in \texttt{source\_file}.
+  \item \textbf{Index.} \texttt{data/v1/index.json} lists every file with its size and SHA-256 checksum, describes every column, and gives the portfolio zones, start day and end day.
+  \item \textbf{Conventions.} All timestamps are UTC in ISO 8601; delivery days are in the zone's own market time. Values are in EUR per 1 MW of trading quantity. Schema 7 applies from 21 December 2026; earlier files keep schema 6.
+  \item \textbf{Terms.} The files contain derived values only. I do not  republish DA prices, which belong to the power exchanges; IM prices come from the ENTSO-E Transparency Platform under CC~BY~4.0.
+\end{itemize}
+
+\subsection{Sources and attribution}
+\begin{itemize}[leftmargin=*]
+  \item Day-ahead and imbalance prices: ENTSO-E Transparency Platform,\\\url{https://transparency.entsoe.eu}.
+  \item Exchange rates for RO (Romanian leu): European Central Bank reference rates.
+\end{itemize}
+
+\end{document}
