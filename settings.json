@@ -291,7 +291,7 @@
     "from": "PowerTradingLab <report@powertradinglab.org>"
   },
   "portfolio": {
-    "start_day": "2026-12-12",
+    "start_day": "2026-12-18",
     "end_day": "2029-12-31",
     "zones": ["RO", "CH", "EE", "DE_LU", "HR", "SI", "SE1", "FI", "LV", "BE"],
     "groups": {
